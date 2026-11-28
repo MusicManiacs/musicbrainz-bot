@@ -20,10 +20,16 @@ const sanitize = (html) =>
     .replace(/https:\/\/[a-f0-9]{16,}@([a-z0-9.]*sentry[a-z.]*\/\d+)/g, 'https://REDACTED@$1');
 const UA = 'MusicManiacsBot-fixtures/0.1 (+https://github.com/MusicManiacs/musicbrainz-bot)';
 const EVENT = 'd36aed22-260c-4069-92ee-d49693b309b5'; // evento con lugar, dos artistas y un link
+const FESTIVAL_PART = '97cf3403-4a6f-4f9d-88a8-a71f8e89b4f6'; // Wacken Open Air 2019, Friday: Harder (`part of` su día, `held at`, `main performer` con `time`)
+const FESTIVAL_EDITION = 'c436d9da-de49-4702-b2fe-647ad07fca49'; // Wacken Open Air 2019 (`parts` y `part of` su series)
+const EVENT_IN_SERIES = 'a43f824a-1679-4453-9722-d9ab51fbc85a'; // MusicBrainz Summit 14 (`part of` su series, con `number`)
 const pages = {
   'user-bot.html': '/user/ModBot',
   'user-editor.html': '/user/rob',
   'event-with-link.html': `/event/${EVENT}`,
+  'event-festival-part.html': `/event/${FESTIVAL_PART}`,
+  'event-festival-edition.html': `/event/${FESTIVAL_EDITION}`,
+  'event-in-series.html': `/event/${EVENT_IN_SERIES}`,
   'event-edits-logged-out.html': `/event/${EVENT}/edits`,
   'event-open-edits.html': `/event/${EVENT}/open_edits`,
 };

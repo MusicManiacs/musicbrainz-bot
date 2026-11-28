@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { checkEventPage, editIdsFor, isBotAccount } from '../src/checks.js';
 import { parseSeed } from '../src/seed.js';
 import { snapshotEdits, snapshotEventPage, snapshotUserProfile } from '../src/snapshots.js';
-import { FakeMusicBrainz, MB, RECORDED_EVENT } from './helpers/fake-mb.js';
+import { ATTRIBUTE_TYPES, FakeMusicBrainz, LINK_TYPES, MB, RECORDED_EVENT } from './helpers/fake-mb.js';
 
 let browser;
 let page;
@@ -65,6 +65,82 @@ describe('recorded event page', () => {
     await page.goto(`${MB}/event/${RECORDED_EVENT}`);
     const seed = seedFor({ targets: [], urls: ['http://setlist.fm/festival/2009/commonwealth-country-2009-13d74145.html/'] });
     assert.deepEqual(checkEventPage(await snapshotEventPage(page), seed), []);
+  });
+});
+
+// Páginas de evento con la forma de un festival, grabadas de musicbrainz.org: una parte con su
+// padre, su lugar y artistas con `time`; la edición con sus `parts`; y un evento `part of` una
+// series con `number`.
+const seedRels = (rels) =>
+  parseSeed(
+    new URL(
+      `${MB}/event/create?${new URLSearchParams([
+        ...rels.flatMap(([type, target, extra = []], i) => [[`rels.${i}.type`, type], [`rels.${i}.target`, target], ...extra.map(([k, v]) => [`rels.${i}.${k}`, v])]),
+      ])}`,
+    ),
+    'edit-event',
+  );
+const time = (value) => [['attributes.0.type', ATTRIBUTE_TYPES.time], ['attributes.0.text_value', value]];
+const number = (value) => [['attributes.0.type', '788'], ['attributes.0.text_value', value]];
+const missingFor = async (route, rels) => {
+  await page.goto(`${MB}${route}`);
+  return checkEventPage(await snapshotEventPage(page), seedRels(rels));
+};
+
+const WACKEN = {
+  part: '/event/97cf3403-4a6f-4f9d-88a8-a71f8e89b4f6', // 2019, Friday: Harder
+  edition: '/event/c436d9da-de49-4702-b2fe-647ad07fca49', // 2019
+  friday: 'bf059a4b-c5e0-4b06-a258-ed8ea4606509',
+  stage: 'fdec8e0f-55fe-4c90-9b93-19f444de0e21',
+  cradle: '7e26cbe1-b8f5-4215-af82-e43d5f8ff308',
+  bodyCount: '8b12db5d-54a9-4014-9fa8-d646ac291361',
+  series: '97bbae22-34ad-44c1-99ba-bce104c73dd1',
+  saturday: 'dda4172d-28c2-46e8-8a0a-3e4d7923e341',
+};
+
+describe('recorded festival pages: direction and attributes', () => {
+  it('a part shows its parent as \"part of\", its place, and each artist with the time it was seeded with', async () => {
+    const missing = await missingFor(WACKEN.part, [
+      [LINK_TYPES.parts, WACKEN.friday, [['backward', '1']]],
+      [LINK_TYPES.heldAt, WACKEN.stage],
+      [LINK_TYPES.mainPerformer, WACKEN.cradle, time('14:15 - 15:15')],
+      [LINK_TYPES.mainPerformer, WACKEN.bodyCount, time('16:35 - 17:50')],
+    ]);
+    assert.deepEqual(missing, []);
+  });
+
+  it('flags a parent seeded the wrong way round: the page shows \"part of\", not \"parts\"', async () => {
+    const missing = await missingFor(WACKEN.part, [[LINK_TYPES.parts, WACKEN.friday]]);
+    assert.deepEqual(missing, [`the relationship to ${WACKEN.friday} is shown as \"part of\", expected \"parts\"`]);
+  });
+
+  it('flags a time that is not the one on the page, a missing time, and a start time for a range', async () => {
+    const missing = await missingFor(WACKEN.part, [
+      [LINK_TYPES.mainPerformer, WACKEN.cradle, time('14:15 - 15:30')],
+      [LINK_TYPES.mainPerformer, WACKEN.bodyCount, time('16:35')],
+    ]);
+    assert.deepEqual(missing, [
+      `the relationship to ${WACKEN.cradle} does not show \"time: 14:15 - 15:30\"`,
+      `the relationship to ${WACKEN.bodyCount} does not show \"time: 16:35\"`,
+    ]);
+  });
+
+  it('an edition shows its days as \"parts\" and its series as \"part of\"; the series has no number there', async () => {
+    assert.deepEqual(await missingFor(WACKEN.edition, [[LINK_TYPES.parts, WACKEN.friday], [LINK_TYPES.parts, WACKEN.saturday], [LINK_TYPES.partOf, WACKEN.series]]), []);
+    assert.deepEqual(await missingFor(WACKEN.edition, [[LINK_TYPES.parts, WACKEN.friday, [['backward', '1']]]]), [
+      `the relationship to ${WACKEN.friday} is shown as \"parts\", expected \"part of\"`,
+    ]);
+    assert.deepEqual(await missingFor(WACKEN.edition, [[LINK_TYPES.partOf, WACKEN.series, number('21')]]), [
+      `the relationship to ${WACKEN.series} does not show \"number: 21\"`,
+    ]);
+  });
+
+  it('an event shows the number of its series, and 1 is not 14', async () => {
+    const SUMMITS = '8b7a542a-8cfe-48fb-be7f-bb6028554307';
+    assert.deepEqual(await missingFor('/event/a43f824a-1679-4453-9722-d9ab51fbc85a', [[LINK_TYPES.partOf, SUMMITS, number('14')]]), []);
+    assert.deepEqual(await missingFor('/event/a43f824a-1679-4453-9722-d9ab51fbc85a', [[LINK_TYPES.partOf, SUMMITS, number('1')]]), [
+      `the relationship to ${SUMMITS} does not show \"number: 1\"`,
+    ]);
   });
 });
 

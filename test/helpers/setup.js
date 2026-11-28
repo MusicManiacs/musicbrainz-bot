@@ -9,7 +9,7 @@ import { Captures } from '../../src/captures.js';
 import { loadConfig } from '../../src/config.js';
 import { createLogger } from '../../src/log.js';
 import { BotService } from '../../src/service.js';
-import { LINK_TYPES, MB } from './fake-mb.js';
+import { ATTRIBUTE_TYPES, LINK_TYPES, MB } from './fake-mb.js';
 
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -18,6 +18,8 @@ export const PNG = Buffer.from(
 export const ARTIST_A = '11111111-1111-4111-8111-111111111111';
 export const ARTIST_B = '22222222-2222-4222-8222-222222222222';
 export const PLACE = '33333333-3333-4333-8333-333333333333';
+export const PARENT = '55555555-5555-4555-8555-555555555555';
+export const SERIES = '66666666-6666-4666-8666-666666666666';
 export const SOURCE = 'https://tickets.example.com/fiesta-x';
 
 export function testConfig(env = {}) {
@@ -80,9 +82,15 @@ export function eventUrl({
   q.set('edit-event.period.begin_date.day', '14');
   q.set('edit-event.time', '22:00');
   q.set('edit-event.edit_note', note);
-  rels.forEach(([type, target], i) => {
+  // Cada relación: [tipo, destino, { backward, attributes: [[tipo, texto], ...] }]
+  rels.forEach(([type, target, { backward = false, attributes = [] } = {}], i) => {
     q.set(`rels.${i}.type`, type);
     q.set(`rels.${i}.target`, target);
+    if (backward) q.set(`rels.${i}.backward`, '1');
+    attributes.forEach(([attrType, text], j) => {
+      q.set(`rels.${i}.attributes.${j}.type`, attrType);
+      q.set(`rels.${i}.attributes.${j}.text_value`, text);
+    });
   });
   urls.forEach((url, i) => {
     q.set(`edit-event.url.${i}.text`, url);
@@ -107,3 +115,12 @@ export async function imageServer() {
   const base = `http://127.0.0.1:${server.address().port}`;
   return { base, close: () => new Promise((resolve) => server.close(resolve)) };
 }
+
+// Un evento con la forma de una parte de festival: `part of` su padre (parts, backward), su
+// lugar, un artista con `time` y `part of` una series con `number`.
+export const festivalRels = ({ time = '20:00', number = '5' } = {}) => [
+  [LINK_TYPES.parts, PARENT, { backward: true }],
+  [LINK_TYPES.heldAt, PLACE],
+  [LINK_TYPES.mainPerformer, ARTIST_A, { attributes: [[ATTRIBUTE_TYPES.time, time]] }],
+  [LINK_TYPES.partOf, SERIES, { attributes: [[ATTRIBUTE_TYPES.number, number]] }],
+];

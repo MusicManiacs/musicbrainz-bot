@@ -13,11 +13,21 @@ export function snapshotEventForm(page) {
       fields[el.name] = { type: el.type, value: el.value, checked: el.checked };
     }
 
-    const relationships = [...form.querySelectorAll('#relationship-editor .relationship-item')].map((item) => ({
-      hrefs: [...item.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')),
-      removed: Boolean(item.querySelector('.rel-remove')),
-      text: text(item).slice(0, 160),
-    }));
+    // `phrase` es el título de la fila del editor ("part of:", "main performers:"), que
+    // MusicBrainz elige según la dirección; `extra` es lo que se muestra de la relación
+    // además de la entidad: sus fechas y atributos, "(time: 19:00)".
+    const relationships = [...form.querySelectorAll('#relationship-editor .relationship-item')].map((item) => {
+      const rest = item.cloneNode(true);
+      rest.querySelectorAll('a, button').forEach((n) => n.remove());
+      const label = item.closest('tr')?.querySelector('th.link-phrase label');
+      return {
+        hrefs: [...item.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')),
+        removed: Boolean(item.querySelector('.rel-remove')),
+        text: text(item).slice(0, 160),
+        phrase: label ? text(label) : null,
+        extra: text(rest),
+      };
+    });
 
     const links = [...form.querySelectorAll('#external-links-editor tr.external-link-item')].map((row) => ({
       value: row.querySelector('input.value')?.value ?? '',
@@ -44,10 +54,36 @@ export function snapshotEventForm(page) {
 }
 
 export function snapshotEventPage(page) {
-  return page.evaluate(() => ({
-    title: document.querySelector('#content h1 bdi')?.textContent?.trim() ?? null,
-    hrefs: [...document.querySelectorAll('#content a[href], #sidebar a[href]')].map((a) => a.getAttribute('href')),
-  }));
+  return page.evaluate(() => {
+    const text = (el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    // Una entrada por relación: la página las lista en `table.details`, una fila por
+    // título ("parts:") y las relaciones de esa fila separadas por <br>. `extra` es lo que
+    // muestra además de la entidad: "(time: 16:35 - 17:50)", "(number: 14)".
+    const relationships = [...document.querySelectorAll('#content table.details tr')].flatMap((tr) => {
+      const th = tr.querySelector(':scope > th');
+      const td = tr.querySelector(':scope > td');
+      if (!th || !td) return [];
+      const groups = [[]];
+      for (const node of td.childNodes) {
+        if (node.nodeName === 'BR') groups.push([]);
+        else groups[groups.length - 1].push(node);
+      }
+      return groups
+        .filter((nodes) => nodes.length)
+        .map((nodes) => {
+          const box = document.createElement('div');
+          for (const node of nodes) box.appendChild(node.cloneNode(true));
+          const hrefs = [...box.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'));
+          box.querySelectorAll('a').forEach((a) => a.remove());
+          return { phrase: text(th), hrefs, extra: text(box) };
+        });
+    });
+    return {
+      title: document.querySelector('#content h1 bdi')?.textContent?.trim() ?? null,
+      hrefs: [...document.querySelectorAll('#content a[href], #sidebar a[href]')].map((a) => a.getAttribute('href')),
+      relationships,
+    };
+  });
 }
 
 export function snapshotEdits(page) {

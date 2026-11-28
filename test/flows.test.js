@@ -3,7 +3,7 @@ import { after, describe, it } from 'node:test';
 
 import { createHttpServer } from '../src/http.js';
 import { FakeMusicBrainz } from './helpers/fake-mb.js';
-import { ARTIST_A, artUrl, eventUrl, imageServer, makeService, silentLog, SOURCE } from './helpers/setup.js';
+import { ARTIST_A, artUrl, eventUrl, festivalRels, imageServer, makeService, PARENT, silentLog, SOURCE } from './helpers/setup.js';
 
 const closers = [];
 async function setup(behavior = {}, env = {}, fakeOptions = {}, serviceOptions = {}) {
@@ -103,6 +103,47 @@ describe('event', () => {
     assert.equal(result.verification.missing.length, 2);
     assert.match(result.verification.missing.join('\n'), new RegExp(`relationship to ${ARTIST_A}`));
     assert.match(result.verification.missing.join('\n'), /fiesta-x was not created/);
+  });
+
+  it('creates a festival part: parent, place, artist with time and series with number are shown in the form and kept on the event', async () => {
+    const { service, fake } = await setup();
+    const result = await post(service, eventUrl({ rels: festivalRels() }));
+
+    assert.equal(result.status, 'created');
+    assert.deepEqual(result.verification, { ok: true, missing: [] });
+    assert.equal(fake.posts.length, 1);
+  });
+
+  it('does not click when the form shows the parent as \"parts\" instead of \"part of\" (backward not honoured)', async () => {
+    const { service, fake } = await setup({ ignoreBackward: true });
+    const result = await post(service, eventUrl({ rels: festivalRels() }));
+
+    assert.equal(result.status, 'invalid');
+    assert.equal(result.error.code, 'form_check_failed');
+    assert.deepEqual(result.error.problems, [`the relationship to ${PARENT} is shown as \"parts\", expected \"part of\"`]);
+    assert.equal(fake.posts.length, 0);
+  });
+
+  it('does not click when the form does not show the time or the number', async () => {
+    const { service, fake } = await setup({ dropAttributes: true });
+    const result = await post(service, eventUrl({ rels: festivalRels() }));
+
+    assert.equal(result.status, 'invalid');
+    assert.match(result.error.problems.join('\n'), /does not show \"time: 20:00\"/);
+    assert.match(result.error.problems.join('\n'), /does not show \"number: 5\"/);
+    assert.equal(fake.posts.length, 0);
+  });
+
+  it('keeps the MBID and lists the missing time and number when the created event does not show them', async () => {
+    const { service } = await setup({ dropAttributesFromEventPage: true });
+    const result = await post(service, eventUrl({ rels: festivalRels() }));
+
+    assert.equal(result.status, 'created');
+    assert.ok(result.mbid);
+    assert.equal(result.verification.ok, false);
+    assert.equal(result.verification.missing.length, 2);
+    assert.match(result.verification.missing.join('\n'), /does not show \"time: 20:00\"/);
+    assert.match(result.verification.missing.join('\n'), /does not show \"number: 5\"/);
   });
 
   it('logs in again when the session expires and still submits once', async () => {

@@ -26,8 +26,62 @@ export const AUTH = 'https://test.metabrainz.org';
 export const LINK_TYPES = {
   mainPerformer: '936c7c95-3156-3889-a062-8a0cd57f8946',
   heldAt: 'e2c6f697-07dc-38b1-be0b-83d740165532',
+  partOf: '707d947d-9563-328a-9a7d-0c5b9c3a9791', // evento → series
+  parts: '65742183-b25c-469e-b094-ff6739e6699c', // evento → evento
+};
+export const ATTRIBUTE_TYPES = {
+  number: 'a59c5830-5ec7-38fe-9a21-c7ea54f6650a',
+  time: 'ebd303c3-7f57-452a-aa3b-d780ebad868d',
+};
+
+// Cómo muestra MusicBrainz cada relación vista desde el evento que se crea (t/sql/initial.sql,
+// link_phrase / reverse_link_phrase). Con tipos de entidad distintos la dirección sale sola;
+// sólo `parts` (evento → evento) depende de `rels.N.backward`.
+const REL_TYPES = [
+  { id: '794', gid: LINK_TYPES.heldAt, target: 'place', phrase: () => 'held at' },
+  { id: '798', gid: LINK_TYPES.mainPerformer, target: 'artist', phrase: () => 'main performers' },
+  { id: '802', gid: LINK_TYPES.partOf, target: 'series', phrase: () => 'part of' },
+  { id: '818', gid: LINK_TYPES.parts, target: 'event', phrase: (backward) => (backward ? 'part of' : 'parts') },
+];
+const ATTRIBUTE_NAMES = { 788: 'number', [ATTRIBUTE_TYPES.number]: 'number', 830: 'time', [ATTRIBUTE_TYPES.time]: 'time' };
+
+// Las relaciones precargadas en la URL, como las entiende MusicBrainz: `ignoreBackward` y
+// `dropAttributes` simulan un form que no las respeta.
+function seededRels(params, { ignoreBackward = false, dropAttributes = false } = {}) {
+  const rels = {};
+  for (const [key, value] of params) {
+    let m;
+    if ((m = key.match(/^rels\.(\d+)\.(type|target)$/))) (rels[m[1]] ??= {})[m[2]] = value;
+    else if ((m = key.match(/^rels\.(\d+)\.backward$/))) (rels[m[1]] ??= {}).backward = Boolean(value) && value !== '0';
+    else if ((m = key.match(/^rels\.(\d+)\.attributes\.(\d+)\.(type|text_value)$/))) {
+      (((rels[m[1]] ??= {}).attrs ??= {})[m[2]] ??= {})[m[3]] = value;
+    }
+  }
+  return Object.keys(rels).sort((a, b) => a - b).map((i) => {
+    const rel = rels[i];
+    const type = REL_TYPES.find((t) => t.id === rel.type || t.gid === rel.type);
+    const backward = !ignoreBackward && Boolean(rel.backward);
+    const attrs = dropAttributes
+      ? []
+      : Object.keys(rel.attrs ?? {}).sort((a, b) => a - b).map((j) => rel.attrs[j])
+          .filter((a) => ATTRIBUTE_NAMES[a.type])
+          .map((a) => `${ATTRIBUTE_NAMES[a.type]}: ${a.text_value ?? ''}`);
+    return { target: rel.target, kind: type?.target ?? 'artist', phrase: type?.phrase(backward) ?? null, attrs };
+  });
+}
+const byPhrase = (rels) => {
+  const groups = new Map();
+  for (const rel of rels) groups.set(rel.phrase, [...(groups.get(rel.phrase) ?? []), rel]);
+  return groups;
 };
 export const RECORDED_EVENT = 'd36aed22-260c-4069-92ee-d49693b309b5';
+// Otras páginas de evento grabadas, con la forma de un festival: una parte (Wacken 2019, Friday:
+// Harder), su edición, y un evento `part of` una series con `number` (MusicBrainz Summit 14).
+const RECORDED_EVENTS = {
+  '97cf3403-4a6f-4f9d-88a8-a71f8e89b4f6': 'event-festival-part.html',
+  'c436d9da-de49-4702-b2fe-647ad07fca49': 'event-festival-edition.html',
+  'a43f824a-1679-4453-9722-d9ab51fbc85a': 'event-in-series.html',
+};
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const page = (body, header = '') =>
@@ -46,6 +100,9 @@ export class FakeMusicBrainz {
       omitFields: [],
       formErrors: [],
       dropFromEventPage: [],
+      ignoreBackward: false, // el form y la página muestran `parts` aunque se pida `backward`
+      dropAttributes: false, // el form no muestra los atributos de las relaciones
+      dropAttributesFromEventPage: false, // el evento creado no los tiene
       ...behavior,
     };
     this.loggedIn = false;
@@ -136,6 +193,7 @@ export class FakeMusicBrainz {
 
     // Páginas grabadas del evento de ejemplo (sólo lectura).
     if (p === `/event/${RECORDED_EVENT}`) return html(recorded('event-with-link.html'));
+    if ((m = p.match(new RegExp(`^/event/(${GUID})$`))) && RECORDED_EVENTS[m[1]]) return html(recorded(RECORDED_EVENTS[m[1]]));
     if (p === `/event/${RECORDED_EVENT}/edits`) return html(recorded('event-edits-logged-out.html'));
     if (p === `/event/${RECORDED_EVENT}/open_edits`) return html(recorded('event-open-edits.html'));
 
@@ -190,18 +248,16 @@ export class FakeMusicBrainz {
       rows.push('<div class="row"><input type="text" name="edit-event.name" value=""></div>');
     }
 
-    const rels = {};
-    for (const [key, value] of params) {
-      const m = key.match(/^rels\.(\d+)\.(type|target)$/);
-      if (m) (rels[m[1]] ??= {})[m[2]] = value;
-    }
-    const relItems = Object.keys(rels).sort().map((i) => {
-      const { type, target } = rels[i];
-      if (!new RegExp(`^${GUID}$`, 'i').test(target ?? '')) {
-        return `<div class="relationship-item"><span class="rel-add"><span class="no-value">${esc(target ?? 'no entity')}</span></span></div><p class="error">You must select a relationship type and target entity for every relationship.</p>`;
-      }
-      const kind = type === LINK_TYPES.heldAt ? 'place' : 'artist';
-      return `<div class="relationship-item"><span class="rel-add"><a class="wrap-anywhere" href="/${kind}/${target}" target="_blank"><bdi>${kind} ${target.slice(0, 4)}</bdi></a></span></div>`;
+    const relRows = [...byPhrase(seededRels(params, this.behavior)).entries()].map(([phrase, group]) => {
+      const items = group.map(({ kind, target, attrs }) => {
+        if (!new RegExp(`^${GUID}$`, 'i').test(target ?? '')) {
+          return `<div class="relationship-item"><span class="rel-add"><span class="no-value">${esc(target ?? 'no entity')}</span></span></div><p class="error">You must select a relationship type and target entity for every relationship.</p>`;
+        }
+        const shown = attrs.length ? ` (${esc(attrs.join(', '))})` : '';
+        return `<div class="relationship-item"><span class="rel-add"><a class="wrap-anywhere" href="/${kind}/${target}" target="_blank"><bdi>${kind} ${target.slice(0, 4)}</bdi></a>${shown}</span></div>`;
+      });
+      const label = phrase ? `<label>${phrase}:</label>` : '<label><span class="no-value">no type:</span></label>';
+      return `<tr><th class="link-phrase">${label}</th><td class="relationship-list">${items.join('')}</td></tr>`;
     });
 
     const urls = {};
@@ -218,7 +274,7 @@ export class FakeMusicBrainz {
       <form class="edit-event" method="post">
         ${rows.join('\n')}
         ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
-        <fieldset id="relationship-editor"><div class="relationship-editor-fieldset-content">${relItems.join('')}</div></fieldset>
+        <fieldset id="relationship-editor"><div class="relationship-editor-fieldset-content"><table class="rel-editor-table"><tbody>${relRows.join('')}</tbody></table></div></fieldset>
         <table class="row-form" id="external-links-editor"><tbody>${linkRows.join('')}</tbody></table>
         <fieldset class="editnote"><textarea class="edit-note" name="edit-event.edit_note">${esc(note)}</textarea></fieldset>
         <div class="row no-label buttons"><button class="submit positive" type="submit">Enter edit</button></div>
@@ -240,13 +296,21 @@ export class FakeMusicBrainz {
     if (!event) return page('<div id="content"><h1>Not found</h1></div>');
     const params = new URLSearchParams(event.search);
     const drop = new Set(this.behavior.dropFromEventPage);
-    const links = [];
-    for (const [key, value] of params) {
-      if (/^rels\.\d+\.target$/.test(key) && !drop.has(value)) links.push(`<a href="/artist/${value}"><bdi>x</bdi></a>`);
-      if (/^edit-event\.url\.\d+\.text$/.test(key) && !drop.has(value)) links.push(`<a href="${esc(value)}">${esc(value)}</a>`);
-    }
+    const rels = seededRels(params, {
+      ignoreBackward: this.behavior.ignoreBackward,
+      dropAttributes: this.behavior.dropAttributesFromEventPage,
+    }).filter((rel) => !drop.has(rel.target));
+    const tables = [...byPhrase(rels).entries()].map(([phrase, group]) => {
+      const items = group.map(({ kind, target, attrs }) =>
+        `<span class="${kind}link"></span><a class="wrap-anywhere" href="/${kind}/${target}"><bdi>x</bdi></a>${attrs.length ? ` <!-- -->(${esc(attrs.join(', '))})<!-- -->` : ''}<br/>`);
+      return `<table class="details"><tbody><tr><th>${phrase ?? 'other'}:</th><td>${items.join('')}</td></tr></tbody></table>`;
+    });
+    const links = [...params]
+      .filter(([key, value]) => /^edit-event\.url\.\d+\.text$/.test(key) && !drop.has(value))
+      .map(([, value]) => `<span></span><a class="wrap-anywhere" href="${esc(value)}"><bdi>${esc(value)}</bdi></a><br/>`);
+    if (links.length) tables.push(`<table class="details"><tbody><tr><th>official homepages:</th><td>${links.join('')}</td></tr></tbody></table>`);
     return page(`<div id="content"><div class="eventheader"><h1><a href="/event/${mbid}"><bdi>${esc(event.name)}</bdi></a> (2026-12-14)</h1></div>
-      <table class="details"><tbody><tr><td>${links.join('<br/>')}</td></tr></tbody></table></div><div id="sidebar"></div>`);
+      ${tables.join('')}</div><div id="sidebar"></div>`);
   }
 
   eventEdits(mbid) {
