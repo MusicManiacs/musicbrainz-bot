@@ -142,6 +142,19 @@ describe('request validation in the service (no browser is started)', () => {
     }
   });
 
+  it('only opens /series/create for kind series, and /event/create only for kind event', async () => {
+    const series = { ...ok, kind: 'series' };
+    for (const url of [
+      'https://test.musicbrainz.org/event/create?edit-series.name=x',
+      'https://musicbrainz.org/series/create',
+      'https://test.musicbrainz.org/series/create/extra',
+      'https://test.musicbrainz.org/series/11111111-1111-4111-8111-111111111111/edit',
+    ]) {
+      await rejects(service, { ...series, url }, 'invalid_url', 400);
+    }
+    await rejects(service, { ...ok, url: 'https://test.musicbrainz.org/series/create?edit-series.name=x' }, 'invalid_url', 400);
+  });
+
   it('keeps production off unless MB_ALLOW_PRODUCTION=true, for /edits and /account', async () => {
     await rejects(service, { ...ok, server: 'production', url: 'https://musicbrainz.org/event/create' }, 'server_not_allowed', 403);
     await assert.rejects(service.account('production'), { code: 'server_not_allowed', httpStatus: 403 });

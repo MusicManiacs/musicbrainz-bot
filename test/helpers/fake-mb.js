@@ -75,6 +75,14 @@ const byPhrase = (rels) => {
   return groups;
 };
 export const RECORDED_EVENT = 'd36aed22-260c-4069-92ee-d49693b309b5';
+// Páginas de series grabadas de musicbrainz.org: Wacken Open Air (Festival, 27 eventos) y MusicBrainz
+// Summits (Event series).
+const RECORDED_SERIES = {
+  '97bbae22-34ad-44c1-99ba-bce104c73dd1': 'series-festival.html',
+  '8b7a542a-8cfe-48fb-be7f-bb6028554307': 'series-event.html',
+};
+const SERIES_TYPE_NAMES = { 6: 'Event series', 7: 'Tour', 8: 'Festival', 9: 'Run', 12: 'Residency', 15: 'Award ceremony' };
+const SERIES_ORDERING_NAMES = { 1: 'Automatic', 2: 'Manual' };
 // Otras páginas de evento grabadas, con la forma de un festival: una parte (Wacken 2019, Friday:
 // Harder), su edición, y un evento `part of` una series con `number` (MusicBrainz Summit 14).
 const RECORDED_EVENTS = {
@@ -100,6 +108,8 @@ export class FakeMusicBrainz {
       omitFields: [],
       formErrors: [],
       dropFromEventPage: [],
+      seriesDuplicates: [], // [{ mbid, name }]: lo que muestra \"Possible duplicates\" en /series/create
+      seriesPageType: null, // el tipo con el que queda la series creada (por defecto el pedido)
       ignoreBackward: false, // el form y la página muestran `parts` aunque se pida `backward`
       dropAttributes: false, // el form no muestra los atributos de las relaciones
       dropAttributesFromEventPage: false, // el evento creado no los tiene
@@ -110,6 +120,8 @@ export class FakeMusicBrainz {
     this.posts = []; // POST /event/create recibidos
     this.uploads = []; // POST de arte recibidos
     this.created = new Map(); // mbid -> { search, name }
+    this.seriesPosts = []; // POST /series/create recibidos
+    this.createdSeries = new Map(); // mbid -> { search, name }
     this.openEdits = new Map(); // mbid -> [{id, editor}]
     this.nextEdit = 5000;
     this.sessionExpiresOnNextForm = false;
@@ -197,8 +209,10 @@ export class FakeMusicBrainz {
     if (p === `/event/${RECORDED_EVENT}/edits`) return html(recorded('event-edits-logged-out.html'));
     if (p === `/event/${RECORDED_EVENT}/open_edits`) return html(recorded('event-open-edits.html'));
 
+    if ((m = p.match(new RegExp(`^/series/(${GUID})$`))) && RECORDED_SERIES[m[1]]) return html(recorded(RECORDED_SERIES[m[1]]));
+
     // Desde acá hace falta sesión.
-    const needsLogin = new RegExp(`^/event/(create|${GUID}(/(edits|open_edits|add-event-art|event-art))?)$|^/ws/js/`);
+    const needsLogin = new RegExp(`^/event/(create|${GUID}(/(edits|open_edits|add-event-art|event-art))?)$|^/series/(create|${GUID}/edits)$|^/ws/js/`);
     if (needsLogin.test(p)) {
       if (this.sessionExpiresOnNextForm && p === '/event/create') {
         this.sessionExpiresOnNextForm = false;
@@ -206,6 +220,13 @@ export class FakeMusicBrainz {
       }
       if (!this.loggedIn) return redirect(`${AUTH}/login?next=%2Foauth2%2Fauthorize`);
     }
+
+    if (p === '/series/create') {
+      if (method === 'POST') return this.submitSeries(url, bodyText, html, redirect);
+      return html(this.seriesForm(url));
+    }
+    if ((m = p.match(new RegExp(`^/series/(${GUID})$`)))) return html(this.seriesPage(m[1]), this.createdSeries.has(m[1]) ? 200 : 404);
+    if ((m = p.match(new RegExp(`^/series/(${GUID})/edits$`)))) return html(this.editsPage(this.createdSeries.has(m[1]) ? [{ id: 6001, editor: this.username }] : []));
 
     if (p === '/event/create') {
       if (method === 'POST') return this.submitEvent(url, bodyText, html, redirect);
@@ -279,6 +300,64 @@ export class FakeMusicBrainz {
         <fieldset class="editnote"><textarea class="edit-note" name="edit-event.edit_note">${esc(note)}</textarea></fieldset>
         <div class="row no-label buttons"><button class="submit positive" type="submit">Enter edit</button></div>
       </form></div>`);
+  }
+
+  // ---- crear series ---------------------------------------------------------
+
+  seriesForm(url, extraErrors = []) {
+    const params = [...url.searchParams];
+    const select = (key, value, options) =>
+      `<div class=\"row\"><select name=\"${key}\"><option value=\"\">-</option>${Object.entries(options).map(([id, name]) => `<option value=\"${id}\"${id === value ? ' selected' : ''}>${name}</option>`).join('')}</select></div>`;
+    const rows = [];
+    for (const [key, value] of params) {
+      if (!key.startsWith('edit-series.') || key.includes('.url.') || key === 'edit-series.edit_note') continue;
+      if (key === 'edit-series.type_id') rows.push(select(key, value, SERIES_TYPE_NAMES));
+      else if (key === 'edit-series.ordering_type_id') rows.push(select(key, value, SERIES_ORDERING_NAMES));
+      else rows.push(`<div class=\"row\"><input type=\"text\" name=\"${key}\" id=\"id-${key}\" value=\"${esc(value)}\"></div>`);
+    }
+    const duplicates = this.behavior.seriesDuplicates;
+    const urls = params.filter(([k]) => /^edit-series\.url\.\d+\.text$/.test(k)).map(([, v]) => v);
+    const linkRows = [...urls, ''].map((u) => `<tr class=\"external-link-item\"><td><input class=\"value with-button\" type=\"text\" value=\"${esc(u)}\"></td></tr>`);
+    const note = params.find(([k]) => k === 'edit-series.edit_note')?.[1] ?? '';
+    const errors = [...this.behavior.formErrors, ...extraErrors];
+    // Con duplicados, MusicBrainz pide una desambiguación y una confirmación, y deja el botón sin habilitar.
+    const dupes = duplicates.length
+      ? `<div><h3>Possible duplicates</h3><p>We found the following entities with very similar names:</p><ul>${duplicates.map((d) => `<li><a href=\"/series/${d.mbid}\" target=\"_blank\"><bdi>${esc(d.name)}</bdi></a></li>`).join('')}</ul></div>`
+      : '';
+    return page(`<div id=\"content\"><h1>Add series</h1>
+      <form class=\"edit-series\" method=\"post\">
+        ${rows.join('\n')}
+        <div class=\"row no-label\"><div id=\"possible-duplicates\">${dupes}</div></div>
+        ${errors.length ? `<ul class=\"errors\">${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+        <fieldset id=\"relationship-editor\"><div class=\"relationship-editor-fieldset-content\"><table class=\"rel-editor-table\"><tbody></tbody></table></div></fieldset>
+        <table class=\"row-form\" id=\"external-links-editor\"><tbody>${linkRows.join('')}</tbody></table>
+        <fieldset class=\"editnote\"><textarea class=\"edit-note\" name=\"edit-series.edit_note\">${esc(note)}</textarea></fieldset>
+        <div class=\"row no-label buttons\"><button class=\"submit positive\" type=\"submit\"${duplicates.length ? ' disabled=\"disabled\"' : ''}>Enter edit</button></div>
+      </form></div>`);
+  }
+
+  submitSeries(url, body, html, redirect) {
+    this.seriesPosts.push({ search: url.search, body, at: Date.now() });
+    const mode = this.behavior.submit;
+    if (mode === 'validation_error') return html(this.seriesForm(url, ['Required field.']));
+    if (mode === 'no_redirect') return html(page('<div id=\"content\"><h1>Service unavailable</h1></div>'));
+    const mbid = `00000000-0000-4000-9000-${String(this.created.size + this.createdSeries.size + 1).padStart(12, '0')}`;
+    this.createdSeries.set(mbid, { search: url.search, name: url.searchParams.get('edit-series.name') });
+    return redirect(`${MB}/series/${mbid}`);
+  }
+
+  seriesPage(mbid) {
+    const series = this.createdSeries.get(mbid);
+    if (!series) return page('<div id=\"content\"><h1>Not found</h1></div>');
+    const params = new URLSearchParams(series.search);
+    const type = this.behavior.seriesPageType ?? SERIES_TYPE_NAMES[params.get('edit-series.type_id')] ?? '';
+    const ordering = SERIES_ORDERING_NAMES[params.get('edit-series.ordering_type_id')] ?? '';
+    const links = [...params]
+      .filter(([key]) => /^edit-series\.url\.\d+\.text$/.test(key))
+      .map(([, value]) => `<span></span><a class=\"wrap-anywhere\" href=\"${esc(value)}\"><bdi>${esc(value)}</bdi></a><br/>`);
+    const details = links.length ? `<table class=\"details\"><tbody><tr><th>official homepages:</th><td>${links.join('')}</td></tr></tbody></table>` : '';
+    return page(`<div id=\"content\"><div class=\"seriesheader\"><h1><a href=\"/series/${mbid}\"><bdi>${esc(series.name)}</bdi></a></h1><p class=\"subheader\"><span class=\"prefix\">~</span> <!-- -->${esc(type)}</p></div>${details}</div>
+      <div id=\"sidebar\"><h2 class=\"series-information\">Series information</h2><dl class=\"properties\"><dt>Type:</dt><dd class=\"type\">${esc(type)}</dd><dt>Ordering type:</dt><dd class=\"series-code\">${esc(ordering)}</dd></dl></div>`);
   }
 
   submitEvent(url, body, html, redirect) {

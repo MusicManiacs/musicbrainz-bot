@@ -18,6 +18,7 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 export const KINDS = {
   event: { path: new RegExp('^/event/create$') },
+  series: { path: new RegExp('^/series/create$') },
   event_art: { path: new RegExp(`^/event/(${UUID})/add-event-art$`, 'i') },
 };
 

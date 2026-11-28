@@ -39,6 +39,24 @@ export const expectedPhrase = (rel) => linkType(rel.type)?.phrase(rel.backward) 
 // Cómo muestra MusicBrainz un atributo de texto: "time: 19:00".
 export const attributeText = (attr) => `${attributeType(attr.type).name}: ${attr.text_value}`;
 
+// Tipos de series de eventos y órdenes que el bot sabe crear y verificar, por id (t/sql/initial.sql de
+// musicbrainz-server, series_type y series_ordering_type). Cualquier otro id es una duda.
+export const SERIES_TYPES = { 6: 'Event series', 7: 'Tour', 8: 'Festival', 9: 'Run', 12: 'Residency', 15: 'Award ceremony' };
+export const SERIES_ORDERINGS = { 1: 'Automatic', 2: 'Manual' };
+
+// Lo que tiene que traer la URL de /series/create: MusicBrainz exige nombre, tipo y orden, y el
+// bot sólo crea series de eventos (el resto no sabría verificarlo después).
+export function seriesSeedProblems(seed) {
+  const problems = [];
+  const { fields } = seed;
+  if (!String(fields['edit-series.name'] ?? '').trim()) problems.push('the series name is not seeded');
+  if (!(fields['edit-series.type_id'] in SERIES_TYPES)) problems.push('"edit-series.type_id" must be the id of an event series type');
+  if (!(fields['edit-series.ordering_type_id'] in SERIES_ORDERINGS)) problems.push('"edit-series.ordering_type_id" must be 1 (Automatic) or 2 (Manual)');
+  // La series se crea sola: las relaciones (la edición `part of` la series) van en el form del evento.
+  if (seed.rels.length) problems.push('a series is created without relationships');
+  return problems;
+}
+
 const byIndex = (a, b) => Number(a) - Number(b);
 
 export function parseSeed(url, formName) {

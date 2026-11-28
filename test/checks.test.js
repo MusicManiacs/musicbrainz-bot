@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { checkArtTypes, checkEventForm, editIdsFor } from '../src/checks.js';
-import { normalizeUrl, parseSeed } from '../src/seed.js';
+import { checkArtTypes, checkEventForm, checkSeriesForm, editIdsFor } from '../src/checks.js';
+import { normalizeUrl, parseSeed, seriesSeedProblems } from '../src/seed.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -205,5 +205,49 @@ describe('event art types', () => {
     assert.match(t([{ label: 'Poster', checked: true }, { label: 'Other', checked: true }]).join(), /other art types/);
     assert.match(t([{ label: 'Other', checked: true }]).join(), /not offered/);
     assert.match(t([], ['⚠ Unrecognized file']).join(), /Unrecognized file/);
+  });
+});
+
+describe('series form', () => {
+  const seriesSeed = (params) => parseSeed(new URL(`https://test.musicbrainz.org/series/create?${new URLSearchParams(params)}`), 'edit-series');
+  const base = [['edit-series.name', 'Balance'], ['edit-series.type_id', '8'], ['edit-series.ordering_type_id', '1'], ['edit-series.edit_note', 'src']];
+  const seriesForm = (fields = {}) => ({
+    hasForm: true,
+    fields: {
+      'edit-series.name': { type: 'text', value: 'Balance' },
+      'edit-series.type_id': { type: 'select-one', value: '8' },
+      'edit-series.ordering_type_id': { type: 'select-one', value: '1' },
+      'edit-series.edit_note': { type: 'textarea', value: 'src' },
+      ...fields,
+    },
+    relationships: [],
+    links: [],
+    errors: [],
+    editNote: 'src',
+    submits: [{ disabled: false }],
+    duplicates: [],
+  });
+
+  it('accepts a seed with name, an event series type and an ordering, and nothing else to verify', () => {
+    const seed = seriesSeed(base);
+    assert.deepEqual(seriesSeedProblems(seed), []);
+    assert.deepEqual(checkSeriesForm(seriesForm(), seed), []);
+  });
+
+  it('refuses a seed without name, with a type that is not an event series (a release series is 2), a made-up ordering, or relationships', () => {
+    const problems = (params) => seriesSeedProblems(seriesSeed(params));
+    assert.deepEqual(problems([['edit-series.type_id', '8'], ['edit-series.ordering_type_id', '1']]), ['the series name is not seeded']);
+    assert.match(problems([...base.filter(([k]) => k !== 'edit-series.type_id'), ['edit-series.type_id', '2']]).join(), /type_id/);
+    assert.match(problems([...base.filter(([k]) => k !== 'edit-series.ordering_type_id'), ['edit-series.ordering_type_id', '3']]).join(), /ordering_type_id/);
+    assert.match(problems([...base, ['rels.0.type', '802'], ['rels.0.target', A]]).join(), /without relationships/);
+    assert.match(problems(base.filter(([k]) => k !== 'edit-series.type_id')).join(), /type_id/);
+  });
+
+  it('flags a type or an ordering the form does not have selected, and names the series, not the event', () => {
+    const seed = seriesSeed(base);
+    const problems = checkSeriesForm(seriesForm({ 'edit-series.type_id': { type: 'select-one', value: '7' }, 'edit-series.name': { type: 'text', value: '' } }), seed);
+    assert.ok(problems.includes('field \"edit-series.type_id\" is \"7\", expected \"8\"'));
+    assert.ok(problems.includes('the series name is empty'));
+    assert.deepEqual(checkSeriesForm({ hasForm: false }, seed), ['the series form was not found on the page']);
   });
 });
