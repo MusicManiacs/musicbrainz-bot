@@ -1,7 +1,7 @@
 // Decisiones del bot sobre lo que ve en MusicBrainz. Código puro: recibe lo que
 // extrajo snapshots.js y devuelve una lista de problemas. Lista vacía = se puede
 // enviar. "Ante la duda, no envía": cualquier diferencia con lo precargado cuenta.
-import { normalizeUrl } from './seed.js';
+import { attributeText, expectedPhrase, linkType, normalizeUrl } from './seed.js';
 
 const ENTITY_HREF = /^\/(artist|place|area|series|label|recording|release|release-group|work|event|instrument)\/([0-9a-f-]{36})$/i;
 const nl = (s) => String(s ?? '').replace(/\r\n/g, '\n').trim();
@@ -11,6 +11,27 @@ function entityMbids(hrefs) {
     .map((h) => ENTITY_HREF.exec(h.split(/[?#]/)[0]))
     .filter(Boolean)
     .map((m) => m[2].toLowerCase());
+}
+
+const phraseOf = (s) => String(s ?? '').replace(/\s+/g, ' ').replace(/:\s*$/, '').trim();
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Un atributo se muestra entero, entre paréntesis o separado por comas: "time: 12:40"
+// no es "(time: 12:40 - 13:00)".
+const showsAttribute = (extra, attr) =>
+  new RegExp(`(?:^|[(,\\s])${escapeRe(attributeText(attr))}(?=\\)|,\\s|$)`).test(String(extra ?? '').replace(/\s+/g, ' '));
+
+// En qué difiere una relación que muestra MusicBrainz (`shown`: su título de fila y lo que
+// muestra además de la entidad) de la precargada: la dirección, que MusicBrainz expresa
+// con el título ("parts" o "part of"), y cada atributo.
+function relationshipProblems(shown, rel) {
+  const problems = [];
+  const phrase = expectedPhrase(rel);
+  if (phrase && phraseOf(shown.phrase) !== phrase) problems.push(`is shown as "${phraseOf(shown.phrase)}", expected "${phrase}"`);
+  for (const attr of rel.attributes) {
+    if (!showsAttribute(shown.extra, attr)) problems.push(`does not show "${attributeText(attr)}"`);
+  }
+  return problems;
 }
 
 export function checkEventForm(snap, seed) {
@@ -33,18 +54,23 @@ export function checkEventForm(snap, seed) {
   if (!nl(snap.editNote)) problems.push('the edit note is empty (it must carry the sources)');
 
   // Relaciones: cada una tiene que apuntar a una entidad y ser la pedida.
-  const shown = snap.relationships.filter((r) => !r.removed);
-  const shownMbids = shown.map((r) => entityMbids(r.hrefs)[0]).filter(Boolean);
-  const unresolved = shown.length - shownMbids.length;
+  // Además de la entidad, cada una tiene que mostrar la dirección y los atributos pedidos.
+  const shown = snap.relationships.filter((r) => !r.removed).map((r) => ({ ...r, mbid: entityMbids(r.hrefs)[0] ?? null }));
+  const unresolved = shown.filter((r) => !r.mbid).length;
   if (unresolved > 0) problems.push(`${unresolved} relationship(s) in the form do not point to an entity`);
-  const remaining = [...shownMbids];
+  const remaining = shown.filter((r) => r.mbid);
   for (const rel of seed.rels) {
     const mbid = rel.target?.toLowerCase();
-    const at = remaining.indexOf(mbid);
-    if (at < 0) problems.push(`the relationship to ${rel.target} is not in the form`);
-    else remaining.splice(at, 1);
+    let at = remaining.findIndex((r) => r.mbid === mbid && !relationshipProblems(r, rel).length);
+    if (at < 0) at = remaining.findIndex((r) => r.mbid === mbid);
+    if (at < 0) {
+      problems.push(`the relationship to ${rel.target} is not in the form`);
+      continue;
+    }
+    for (const problem of relationshipProblems(remaining[at], rel)) problems.push(`the relationship to ${rel.target} ${problem}`);
+    remaining.splice(at, 1);
   }
-  for (const mbid of remaining) problems.push(`the form has an unexpected relationship to ${mbid}`);
+  for (const r of remaining) problems.push(`the form has an unexpected relationship to ${r.mbid}`);
 
   // Links externos: cada source precargada tiene que estar.
   const shownLinks = snap.links.filter((l) => l.value.trim());
@@ -72,8 +98,19 @@ export function checkEventPage(snap, seed) {
     missing.push(`the event is titled "${nl(snap.title)}", expected "${nl(wantedName)}"`);
   }
   const shown = entityMbids(snap.hrefs);
+  const entries = (snap.relationships ?? []).map((e) => ({ ...e, mbid: entityMbids(e.hrefs)[0] ?? null }));
   for (const rel of seed.rels) {
-    if (rel.target && !shown.includes(rel.target.toLowerCase())) missing.push(`the relationship to ${rel.target} was not created`);
+    if (!rel.target) continue;
+    const mbid = rel.target.toLowerCase();
+    if (!linkType(rel.type)) {
+      // Un tipo que el bot no conoce: sólo puede verificar que la entidad esté en la página.
+      if (!shown.includes(mbid)) missing.push(`the relationship to ${rel.target} was not created`);
+      continue;
+    }
+    const same = entries.filter((e) => e.mbid === mbid);
+    if (same.some((e) => !relationshipProblems(e, rel).length)) continue;
+    if (!same.length) missing.push(`the relationship to ${rel.target} was not created`);
+    else for (const problem of relationshipProblems(same[0], rel)) missing.push(`the relationship to ${rel.target} ${problem}`);
   }
   const external = snap.hrefs.filter((h) => /^https?:/i.test(h)).map(normalizeUrl);
   for (const url of seed.urls) {

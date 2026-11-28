@@ -56,6 +56,13 @@ on an internal network, not exposed to the internet.
   same query parameters MusicBrainz documents for seeding (`edit-event.*`, `rels.N.type`, `rels.N.target`,
   `edit-event.url.N.text`, `<form>.edit_note`). The URL is the single source of truth for what the bot expects
   to find in the form.
+- Relationships can also carry a direction and attributes, as MusicBrainz seeds them: `rels.N.backward=1`
+  (for relationships between two events, such as `parts`: the new event is the part) and
+  `rels.N.attributes.M.type` + `rels.N.attributes.M.text_value` (the bot verifies the `time` and `number`
+  attributes; `type` is the numeric id or the gid). Before sending, the bot checks that the form shows each
+  relationship in that direction (`parts` vs `part of`) and with each attribute; after sending, that the event
+  page shows them too. Any other attribute, or `backward` on a link type the bot does not know, is refused as
+  `bad_seed`.
 - `image_url`: required for `event_art`; JPEG, PNG or GIF (decided by its bytes), at most `IMAGE_MAX_BYTES`.
 
 Response (`200` whenever the bot ran; the outcome is in `status`):

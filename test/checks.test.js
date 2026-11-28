@@ -52,6 +52,81 @@ describe('checkEventForm relationships', () => {
   });
 });
 
+// Relaciones con dirección y atributos: lo que el editor muestra de cada una es su título de
+// fila (la dirección) y lo que sigue a la entidad (\"(time: 19:00)\").
+const PARENT = '55555555-5555-4555-8555-555555555555';
+const SERIES = '66666666-6666-4666-8666-666666666666';
+const TIME = 'ebd303c3-7f57-452a-aa3b-d780ebad868d';
+const NUMBER = 'a59c5830-5ec7-38fe-9a21-c7ea54f6650a';
+const seedRels = (rels) =>
+  parseSeed(
+    new URL(
+      `https://test.musicbrainz.org/event/create?${new URLSearchParams([
+        ['edit-event.name', 'Fiesta'],
+        ['edit-event.edit_note', 'src'],
+        ...rels.flatMap(([type, target, extra = []], i) => [[`rels.${i}.type`, type], [`rels.${i}.target`, target], ...extra.map(([k, v]) => [`rels.${i}.${k}`, v])]),
+      ])}`,
+    ),
+    'edit-event',
+  );
+const shown = (kind, mbid, phrase, extra = '') => ({ hrefs: [`/${kind}/${mbid}`], removed: false, text: '', phrase, extra });
+
+describe('checkEventForm direction and attributes', () => {
+  const rels = [
+    ['818', PARENT, [['backward', '1']]],
+    ['798', A, [['attributes.0.type', TIME], ['attributes.0.text_value', '12:40 - 13:00']]],
+    ['802', SERIES, [['attributes.0.type', '788'], ['attributes.0.text_value', '5']]],
+  ];
+  const good = () => [
+    shown('event', PARENT, 'part of:'),
+    shown('artist', A, 'main performers:', ' (time: 12:40 - 13:00)'),
+    shown('series', SERIES, 'part of:', ' (number: 5)'),
+  ];
+
+  it('accepts the form that shows each relationship in the requested direction with its attributes, by gid or by numeric id', () => {
+    assert.deepEqual(checkEventForm(form(good()), seedRels(rels)), []);
+  });
+
+  it('flags a parent shown as \"parts\": MusicBrainz ignored backward and the edit would hang the event the wrong way round', () => {
+    const items = good();
+    items[0].phrase = 'parts:';
+    assert.deepEqual(checkEventForm(form(items), seedRels(rels)), [`the relationship to ${PARENT} is shown as \"parts\", expected \"part of\"`]);
+  });
+
+  it('expects \"parts\" when the seed does not ask for backward', () => {
+    const s = seedRels([['818', PARENT]]);
+    assert.deepEqual(checkEventForm(form([shown('event', PARENT, 'parts:')]), s), []);
+    assert.match(checkEventForm(form([shown('event', PARENT, 'part of:')]), s).join(), /shown as \"part of\", expected \"parts\"/);
+  });
+
+  it('flags a missing attribute, a different one, and a time that only starts like the requested one', () => {
+    const missing = good();
+    missing[1].extra = '';
+    assert.deepEqual(checkEventForm(form(missing), seedRels(rels)), [`the relationship to ${A} does not show \"time: 12:40 - 13:00\"`]);
+
+    const other = good();
+    other[2].extra = ' (number: 50)';
+    assert.deepEqual(checkEventForm(form(other), seedRels(rels)), [`the relationship to ${SERIES} does not show \"number: 5\"`]);
+
+    const range = good();
+    range[1].extra = ' (time: 12:40 - 13:00)';
+    const start = seedRels([['798', A, [['attributes.0.type', TIME], ['attributes.0.text_value', '12:40']]]]);
+    assert.match(checkEventForm(form([range[1]]), start).join(), /does not show \"time: 12:40\"/);
+  });
+
+  it('does not require attributes the seed did not ask for, and finds the attribute among several', () => {
+    assert.deepEqual(checkEventForm(form([shown('artist', A, 'main performers:', ' (time: 20:00)')]), seedRels([['798', A]])), []);
+    const s = seedRels([['798', A, [['attributes.0.type', TIME], ['attributes.0.text_value', '20:00']]]]);
+    assert.deepEqual(checkEventForm(form([shown('artist', A, 'main performers:', ' (cancelled, time: 20:00)')]), s), []);
+  });
+
+  it('pairs two relationships to the same entity by what they show, not by order', () => {
+    const s = seedRels([['798', A, [['attributes.0.type', TIME], ['attributes.0.text_value', '20:00']]], ['798', A, [['attributes.0.type', TIME], ['attributes.0.text_value', '22:00']]]]);
+    const items = [shown('artist', A, 'main performers:', ' (time: 22:00)'), shown('artist', A, 'main performers:', ' (time: 20:00)')];
+    assert.deepEqual(checkEventForm(form(items), s), []);
+  });
+});
+
 describe('checkEventForm other guards', () => {
   it('refuses a disabled or duplicated Enter edit button, and any form error', () => {
     assert.match(checkEventForm(form([], { submits: [{ disabled: true }] }), seed([])).join(), /disabled/);
@@ -81,6 +156,27 @@ describe('seed parsing', () => {
   it('keeps seeded relationships in index order, not URL order', () => {
     const s = parseSeed(new URL(`https://t/event/create?rels.1.target=${B}&rels.1.type=x&rels.0.target=${A}&rels.0.type=x`), 'edit-event');
     assert.deepEqual(s.rels.map((r) => r.target), [A, B]);
+  });
+
+  it('reads backward (empty and \"0\" are false, as MusicBrainz reads them) and attributes in index order', () => {
+    const s = parseSeed(
+      new URL(`https://t/event/create?rels.0.type=818&rels.0.target=${A}&rels.0.backward=1&rels.1.type=818&rels.1.target=${B}&rels.1.backward=0&rels.2.type=798&rels.2.target=${B}&rels.2.attributes.1.type=${TIME}&rels.2.attributes.1.text_value=20:00&rels.2.attributes.0.type=788&rels.2.attributes.0.text_value=3`),
+      'edit-event',
+    );
+    assert.deepEqual(s.rels.map((r) => r.backward), [true, false, false]);
+    assert.deepEqual(s.rels[2].attributes, [{ type: '788', text_value: '3' }, { type: TIME, text_value: '20:00' }]);
+    assert.deepEqual(s.problems, []);
+  });
+
+  it('refuses attributes the bot cannot verify, valueless ones, and backward on a type it does not know', () => {
+    const s = parseSeed(
+      new URL(`https://t/event/create?rels.0.type=x&rels.0.target=${A}&rels.0.backward=1&rels.1.type=798&rels.1.target=${A}&rels.1.attributes.0.type=1&rels.1.attributes.0.text_value=a&rels.1.attributes.1.type=${TIME}`),
+      'edit-event',
+    );
+    assert.equal(s.problems.length, 3);
+    assert.match(s.problems.join('\n'), /relationship 0 is seeded backward/);
+    assert.match(s.problems.join('\n'), /relationship 1 attribute 0 is not a type the bot can verify/);
+    assert.match(s.problems.join('\n'), /relationship 1 attribute 1 \(time\) has no value/);
   });
 
   it('normalizes URLs the way MusicBrainz cleans them', () => {
