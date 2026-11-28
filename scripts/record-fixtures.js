@@ -3,7 +3,7 @@
 //
 //   npm run record-fixtures
 //
-// Las páginas que sólo se ven con sesión (form de crear evento, form de arte, listas
+// Las páginas que sólo se ven con sesión (forms de crear evento y series, form de arte, listas
 // de ediciones con el editor visible) no se pueden grabar sin la cuenta del bot: están
 // reconstruidas en test/helpers/fake-mb.js.
 import fs from 'node:fs/promises';
@@ -23,6 +23,8 @@ const EVENT = 'd36aed22-260c-4069-92ee-d49693b309b5'; // evento con lugar, dos a
 const FESTIVAL_PART = '97cf3403-4a6f-4f9d-88a8-a71f8e89b4f6'; // Wacken Open Air 2019, Friday: Harder (`part of` su día, `held at`, `main performer` con `time`)
 const FESTIVAL_EDITION = 'c436d9da-de49-4702-b2fe-647ad07fca49'; // Wacken Open Air 2019 (`parts` y `part of` su series)
 const EVENT_IN_SERIES = 'a43f824a-1679-4453-9722-d9ab51fbc85a'; // MusicBrainz Summit 14 (`part of` su series, con `number`)
+const SERIES_FESTIVAL = '97bbae22-34ad-44c1-99ba-bce104c73dd1'; // Wacken Open Air (tipo Festival)
+const SERIES_EVENT = '8b7a542a-8cfe-48fb-be7f-bb6028554307'; // MusicBrainz Summits (tipo Event series)
 const pages = {
   'user-bot.html': '/user/ModBot',
   'user-editor.html': '/user/rob',
@@ -30,6 +32,8 @@ const pages = {
   'event-festival-part.html': `/event/${FESTIVAL_PART}`,
   'event-festival-edition.html': `/event/${FESTIVAL_EDITION}`,
   'event-in-series.html': `/event/${EVENT_IN_SERIES}`,
+  'series-festival.html': `/series/${SERIES_FESTIVAL}`,
+  'series-event.html': `/series/${SERIES_EVENT}`,
   'event-edits-logged-out.html': `/event/${EVENT}/edits`,
   'event-open-edits.html': `/event/${EVENT}/open_edits`,
 };

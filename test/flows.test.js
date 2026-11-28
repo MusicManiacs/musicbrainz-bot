@@ -3,7 +3,7 @@ import { after, describe, it } from 'node:test';
 
 import { createHttpServer } from '../src/http.js';
 import { FakeMusicBrainz } from './helpers/fake-mb.js';
-import { ARTIST_A, artUrl, eventUrl, festivalRels, imageServer, makeService, PARENT, silentLog, SOURCE } from './helpers/setup.js';
+import { ARTIST_A, artUrl, eventUrl, festivalRels, imageServer, makeService, PARENT, seriesUrl, silentLog, SOURCE } from './helpers/setup.js';
 
 const closers = [];
 async function setup(behavior = {}, env = {}, fakeOptions = {}, serviceOptions = {}) {
@@ -202,6 +202,97 @@ describe('event', () => {
     await assert.rejects(post(service, eventUrl({ name: 'Other' })), { code: 'busy', httpStatus: 409 });
     assert.equal((await first).status, 'created');
     assert.equal(fake.posts.length, 1);
+  });
+});
+
+describe('series', () => {
+  const postSeries = (service, url, extra = {}) => service.createEdit({ kind: 'series', server: 'test', url, ...extra });
+  const CANDIDATE = '77777777-7777-4777-8777-777777777777';
+
+  it('creates the series, reads the MBID from the /series/<mbid> redirect and only the bot account edit IDs, and takes before/after captures', async () => {
+    const { service, fake, captures } = await setup();
+    const result = await postSeries(service, seriesUrl({ name: 'Balance' }));
+
+    assert.equal(result.status, 'created');
+    const [mbid] = [...fake.createdSeries.keys()];
+    assert.equal(result.mbid, mbid);
+    assert.deepEqual(result.edit_ids, ['6001']);
+    assert.deepEqual(result.verification, { ok: true, missing: [] });
+    assert.equal(fake.seriesPosts.length, 1);
+    assert.equal(fake.posts.length, 0); // no es un evento
+    assert.deepEqual(result.captures.map((c) => c.label), ['before', 'after']);
+    for (const c of result.captures) assert.ok(await captures.file(c.id), `capture ${c.id} exists`);
+  });
+
+  it('does not click when MusicBrainz shows possible duplicates: answers duplicates with the candidates, so the submission goes back to the operator', async () => {
+    const { service, fake } = await setup({ seriesDuplicates: [{ mbid: CANDIDATE, name: 'Balance Festival' }] });
+    const result = await postSeries(service, seriesUrl({ name: 'Balance' }));
+
+    assert.equal(result.status, 'duplicates');
+    assert.deepEqual(result.candidates, [{ mbid: CANDIDATE, name: 'Balance Festival' }]);
+    assert.equal(result.mbid, null);
+    assert.equal(fake.seriesPosts.length, 0);
+    assert.deepEqual(result.captures.map((c) => c.label), ['before']);
+  });
+
+  it('rejects a seed that is not an event series (a release series), or has relationships, without opening the form', async () => {
+    const { service, fake } = await setup();
+    const release = await postSeries(service, seriesUrl({ type: '2' }));
+    assert.equal(release.status, 'invalid');
+    assert.equal(release.error.code, 'bad_seed');
+    assert.match(release.error.problems.join('\n'), /type_id/);
+
+    const rels = await postSeries(service, seriesUrl({ extra: { 'rels.0.type': '802', 'rels.0.target': ARTIST_A } }));
+    assert.match(rels.error.problems.join('\n'), /without relationships/);
+    assert.equal(fake.seriesPosts.length, 0);
+    assert.equal(fake.logins, 0);
+  });
+
+  it('does not click with an empty edit note or when the form shows validation errors', async () => {
+    const { service, fake } = await setup();
+    const noNote = await postSeries(service, seriesUrl({ note: '' }));
+    assert.equal(noNote.status, 'invalid');
+    assert.match(noNote.error.problems.join('\n'), /edit note is empty/);
+
+    const failing = await setup({ formErrors: ['Not valid.'] });
+    const result = await postSeries(failing.service, seriesUrl());
+    assert.match(result.error.problems.join('\n'), /form error: Not valid/);
+    assert.equal(fake.seriesPosts.length + failing.fake.seriesPosts.length, 0);
+  });
+
+  it('keeps the MBID and lists what is missing when the created series has another type than the one seeded', async () => {
+    const { service } = await setup({ seriesPageType: 'Tour' });
+    const result = await postSeries(service, seriesUrl());
+
+    assert.equal(result.status, 'created');
+    assert.ok(result.mbid);
+    assert.deepEqual(result.verification, { ok: false, missing: ['the series has type \"Tour\", expected \"Festival\"'] });
+  });
+
+  it('reports invalid when MusicBrainz sends the form back with errors, and uncertain when the redirect never arrives', async () => {
+    const rejected = await setup({ submit: 'validation_error' });
+    const r1 = await postSeries(rejected.service, seriesUrl());
+    assert.equal(r1.status, 'invalid');
+    assert.equal(r1.error.code, 'server_rejected');
+    assert.equal(rejected.fake.createdSeries.size, 0);
+
+    const lost = await setup({ submit: 'no_redirect' });
+    const r2 = await postSeries(lost.service, seriesUrl());
+    assert.equal(r2.status, 'uncertain');
+    assert.equal(r2.mbid, null);
+    assert.equal(lost.fake.seriesPosts.length, 1);
+  });
+
+  it('creates the series and then the edition under it in the same session: each kind opens only its own form', async () => {
+    const { service, fake } = await setup();
+    const series = await postSeries(service, seriesUrl({ name: 'Balance' }));
+    const event = await post(service, eventUrl({ name: 'Balance 2026' }));
+
+    assert.equal(series.status, 'created');
+    assert.equal(event.status, 'created');
+    assert.equal(fake.seriesPosts.length, 1);
+    assert.equal(fake.posts.length, 1);
+    assert.notEqual(series.mbid, event.mbid);
   });
 });
 

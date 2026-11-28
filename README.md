@@ -15,6 +15,10 @@ This is the code that edits MusicBrainz, published so it can be audited, as the
 - `event`: opens the seeded *Add event* form, checks it, clicks **Enter edit**, reads the event MBID from the
   redirect, checks that the relationships and links exist on the event page, and reads the bot's edit IDs
   from the event's edit history.
+- `series`: opens the seeded *Add series* form (`/series/create`), runs the same checks as for an event, clicks
+  **Enter edit**, reads the series MBID from the redirect to `/series/<mbid>` and checks the series page (name,
+  type, ordering, links). If MusicBrainz shows *Possible duplicates* it sends nothing and answers `duplicates`
+  with the candidates (MusicBrainz would ask for a disambiguation, which the bot does not have).
 - `event_art`: downloads `image_url`, uploads it as a **Poster** through the *Add event art* form and returns
   the new edit ID.
 - Takes a screenshot before and after every submit.
@@ -47,12 +51,16 @@ on an internal network, not exposed to the internet.
 ```
 
 ```json
+{ "kind": "series", "server": "test", "url": "https://test.musicbrainz.org/series/create?edit-series.name=Balance&edit-series.type_id=8&edit-series.ordering_type_id=1&edit-series.edit_note=..." }
+```
+
+```json
 { "kind": "event_art", "server": "test", "url": "https://test.musicbrainz.org/event/<mbid>/add-event-art?add-event-art.edit_note=...", "image_url": "https://.../flyer.jpg" }
 ```
 
-- `kind`: `event` or `event_art` (`place` and `artist` answer `501` until they are implemented).
+- `kind`: `event`, `series` or `event_art` (`place` and `artist` answer `501` until they are implemented).
 - `server`: `test` or `production`.
-- `url`: the form on that server (`/event/create` or `/event/<mbid>/add-event-art`). Fields are seeded with the
+- `url`: the form on that server (`/event/create`, `/series/create` or `/event/<mbid>/add-event-art`). Fields are seeded with the
   same query parameters MusicBrainz documents for seeding (`edit-event.*`, `rels.N.type`, `rels.N.target`,
   `edit-event.url.N.text`, `<form>.edit_note`). The URL is the single source of truth for what the bot expects
   to find in the form.
@@ -86,7 +94,7 @@ Response (`200` whenever the bot ran; the outcome is in `status`):
 | `created` | The edit was entered. For `event`, `mbid` is the event, `edit_ids` are the bot account's edits in the event's history, and `verification.missing` lists any relationship or link that did not show up on the event page (`verification.ok = false`: the event exists, the caller completes it). For `event_art`, `edit_ids` are the new open edits (the poster edit is voted, not auto-applied). |
 | `invalid` | Nothing was sent (or MusicBrainz sent the form back with errors and no edit was entered). `error = { code, message, problems[] }`; `problems` lists every difference found. |
 | `uncertain` | **Enter edit** was clicked and the redirect never arrived. Do not retry without checking MusicBrainz first. |
-| `duplicates` | Reserved for `place` / `artist` (Story #4): possible duplicates shown by the form, with `candidates`. |
+| `duplicates` | Nothing was sent: the form shows possible duplicates, listed in `candidates` (`[{ mbid, name }]`). Used by `series`; also reserved for `place` / `artist` (Story #4). |
 
 Error codes in `error.code` include `bad_seed`, `form_not_found`, `form_check_failed`, `server_rejected`,
 `no_redirect`, `login_failed`, `account_mismatch`, `image_unavailable`, `upload_failed`, `unexpected_error`.
@@ -160,7 +168,7 @@ serves are:
 - **Recorded from MusicBrainz** (`test/fixtures/recorded/`): the metabrainz.org login page, a Bot and a regular
   editor profile, an event page with its relationships and a link, and its edit history. `npm run
   record-fixtures` records them again (read-only, no account needed).
-- **Reconstructed** (`test/helpers/fake-mb.js`): the *Add event* form, the *Add event art* form and the edit
+- **Reconstructed** (`test/helpers/fake-mb.js`): the *Add event* and *Add series* forms, the *Add event art* form and the edit
   lists with the editor visible. They only render for a logged-in user, so they were written by hand from the
   markup of [musicbrainz-server](https://github.com/metabrainz/musicbrainz-server) (commit `42caf9a`). The
   smoke test below is what covers that difference with the real site.

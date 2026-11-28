@@ -1,7 +1,7 @@
 // Decisiones del bot sobre lo que ve en MusicBrainz. Código puro: recibe lo que
 // extrajo snapshots.js y devuelve una lista de problemas. Lista vacía = se puede
 // enviar. "Ante la duda, no envía": cualquier diferencia con lo precargado cuenta.
-import { attributeText, expectedPhrase, linkType, normalizeUrl } from './seed.js';
+import { attributeText, expectedPhrase, linkType, normalizeUrl, SERIES_ORDERINGS, SERIES_TYPES } from './seed.js';
 
 const ENTITY_HREF = /^\/(artist|place|area|series|label|recording|release|release-group|work|event|instrument)\/([0-9a-f-]{36})$/i;
 const nl = (s) => String(s ?? '').replace(/\r\n/g, '\n').trim();
@@ -34,8 +34,10 @@ function relationshipProblems(shown, rel) {
   return problems;
 }
 
-export function checkEventForm(snap, seed) {
-  if (!snap.hasForm) return ['the event form was not found on the page'];
+// Los forms de crear evento y de crear series se verifican igual: `form` es el prefijo de sus
+// campos (`edit-event`) y `noun` cómo se los nombra en los problemas.
+function checkCreateForm(snap, seed, { form, noun }) {
+  if (!snap.hasForm) return [`the ${noun} form was not found on the page`];
   const problems = [];
 
   // Campos precargados: tienen que estar y tener exactamente el valor pedido.
@@ -50,7 +52,7 @@ export function checkEventForm(snap, seed) {
       problems.push(`field "${name}" is "${nl(field.value)}", expected "${nl(expected)}"`);
     }
   }
-  if (!nl(snap.fields['edit-event.name']?.value)) problems.push('the event name is empty');
+  if (!nl(snap.fields[`${form}.name`]?.value)) problems.push(`the ${noun} name is empty`);
   if (!nl(snap.editNote)) problems.push('the edit note is empty (it must carry the sources)');
 
   // Relaciones: cada una tiene que apuntar a una entidad y ser la pedida.
@@ -90,12 +92,15 @@ export function checkEventForm(snap, seed) {
   return problems;
 }
 
-// Qué falta en la página del evento ya creado. Lista vacía = quedó todo.
-export function checkEventPage(snap, seed) {
+export const checkEventForm = (snap, seed) => checkCreateForm(snap, seed, { form: 'edit-event', noun: 'event' });
+export const checkSeriesForm = (snap, seed) => checkCreateForm(snap, seed, { form: 'edit-series', noun: 'series' });
+
+// Qué falta en la página de la entidad ya creada. Lista vacía = quedó todo.
+function checkCreatedPage(snap, seed, { form, noun }) {
   const missing = [];
-  const wantedName = seed.fields['edit-event.name'];
+  const wantedName = seed.fields[`${form}.name`];
   if (wantedName && nl(snap.title) !== nl(wantedName)) {
-    missing.push(`the event is titled "${nl(snap.title)}", expected "${nl(wantedName)}"`);
+    missing.push(`the ${noun} is titled "${nl(snap.title)}", expected "${nl(wantedName)}"`);
   }
   const shown = entityMbids(snap.hrefs);
   const entries = (snap.relationships ?? []).map((e) => ({ ...e, mbid: entityMbids(e.hrefs)[0] ?? null }));
@@ -116,6 +121,18 @@ export function checkEventPage(snap, seed) {
   for (const url of seed.urls) {
     if (!external.includes(normalizeUrl(url))) missing.push(`the link ${url} was not created`);
   }
+  return missing;
+}
+
+export const checkEventPage = (snap, seed) => checkCreatedPage(snap, seed, { form: 'edit-event', noun: 'event' });
+
+// Además del nombre, los links y las relaciones, la series tiene que haber quedado con el tipo y el orden pedidos.
+export function checkSeriesPage(snap, seed) {
+  const missing = checkCreatedPage(snap, seed, { form: 'edit-series', noun: 'series' });
+  const type = SERIES_TYPES[seed.fields['edit-series.type_id']];
+  if (type && nl(snap.type) !== type) missing.push(`the series has type "${nl(snap.type)}", expected "${type}"`);
+  const ordering = SERIES_ORDERINGS[seed.fields['edit-series.ordering_type_id']];
+  if (ordering && nl(snap.ordering) !== ordering) missing.push(`the series has ordering "${nl(snap.ordering)}", expected "${ordering}"`);
   return missing;
 }
 

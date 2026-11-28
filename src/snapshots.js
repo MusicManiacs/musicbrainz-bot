@@ -2,10 +2,12 @@
 // página (corren dentro del navegador); las decisiones se toman en checks.js,
 // que es código puro y se prueba aparte.
 
-export function snapshotEventForm(page) {
-  return page.evaluate(() => {
+// El form de crear una entidad (`edit-event`, `edit-series`): los dos comparten el editor de
+// relaciones, el de links externos, la nota de edición y el botón.
+function snapshotForm(page, formClass) {
+  return page.evaluate((formClass) => {
     const text = (el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
-    const form = document.querySelector('form.edit-event');
+    const form = document.querySelector(`form.${formClass}`);
     if (!form) return { hasForm: false };
 
     const fields = {};
@@ -49,9 +51,18 @@ export function snapshotEventForm(page) {
       errors,
       editNote: form.querySelector('textarea.edit-note')?.value ?? null,
       submits: [...form.querySelectorAll('button.submit.positive')].map((b) => ({ disabled: b.disabled })),
+      // "Possible duplicates": MusicBrainz los muestra con un chequeo asíncrono contra entidades de
+      // nombre parecido (edit/components/PossibleDuplicates.js).
+      duplicates: [...form.querySelectorAll('#possible-duplicates li a[href]')].map((a) => ({
+        href: a.getAttribute('href'),
+        name: text(a),
+      })),
     };
-  });
+  }, formClass);
 }
+
+export const snapshotEventForm = (page) => snapshotForm(page, 'edit-event');
+export const snapshotSeriesForm = (page) => snapshotForm(page, 'edit-series');
 
 export function snapshotEventPage(page) {
   return page.evaluate(() => {
@@ -84,6 +95,15 @@ export function snapshotEventPage(page) {
       relationships,
     };
   });
+}
+
+// La página de una series es la de un evento (título, relaciones, links) más su tipo y su orden.
+export async function snapshotSeriesPage(page) {
+  const sidebar = await page.evaluate(() => ({
+    type: document.querySelector('#sidebar dd.type')?.textContent?.trim() ?? null,
+    ordering: document.querySelector('#sidebar dd.series-code')?.textContent?.trim() ?? null,
+  }));
+  return { ...(await snapshotEventPage(page)), ...sidebar };
 }
 
 export function snapshotEdits(page) {

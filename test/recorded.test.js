@@ -4,9 +4,9 @@ import { after, before, describe, it } from 'node:test';
 
 import { chromium } from 'playwright';
 
-import { checkEventPage, editIdsFor, isBotAccount } from '../src/checks.js';
+import { checkEventPage, checkSeriesPage, editIdsFor, isBotAccount } from '../src/checks.js';
 import { parseSeed } from '../src/seed.js';
-import { snapshotEdits, snapshotEventPage, snapshotUserProfile } from '../src/snapshots.js';
+import { snapshotEdits, snapshotEventPage, snapshotSeriesPage, snapshotUserProfile } from '../src/snapshots.js';
 import { ATTRIBUTE_TYPES, FakeMusicBrainz, LINK_TYPES, MB, RECORDED_EVENT } from './helpers/fake-mb.js';
 
 let browser;
@@ -141,6 +141,39 @@ describe('recorded festival pages: direction and attributes', () => {
     assert.deepEqual(await missingFor('/event/a43f824a-1679-4453-9722-d9ab51fbc85a', [[LINK_TYPES.partOf, SUMMITS, number('1')]]), [
       `the relationship to ${SUMMITS} does not show \"number: 1\"`,
     ]);
+  });
+});
+
+// Páginas de series grabadas de musicbrainz.org: Wacken Open Air (Festival) y MusicBrainz Summits
+// (Event series). Lo que el bot lee de una series creada: título, tipo y orden.
+const seriesSeed = (name, type, ordering = '1') =>
+  parseSeed(new URL(`${MB}/series/create?${new URLSearchParams({ 'edit-series.name': name, 'edit-series.type_id': type, 'edit-series.ordering_type_id': ordering })}`), 'edit-series');
+const seriesMissing = async (id, seed) => {
+  await page.goto(`${MB}/series/${id}`);
+  return checkSeriesPage(await snapshotSeriesPage(page), seed);
+};
+const WACKEN_SERIES = '97bbae22-34ad-44c1-99ba-bce104c73dd1';
+const SUMMITS = '8b7a542a-8cfe-48fb-be7f-bb6028554307';
+
+describe('recorded series pages', () => {
+  it('reads the title, the type and the ordering that the page shows', async () => {
+    await page.goto(`${MB}/series/${WACKEN_SERIES}`);
+    const snap = await snapshotSeriesPage(page);
+    assert.deepEqual([snap.title, snap.type, snap.ordering], ['Wacken Open Air', 'Festival', 'Automatic']);
+    await page.goto(`${MB}/series/${SUMMITS}`);
+    const other = await snapshotSeriesPage(page);
+    assert.deepEqual([other.title, other.type, other.ordering], ['MusicBrainz Summits', 'Event series', 'Automatic']);
+  });
+
+  it('finds nothing missing when the series is what was seeded', async () => {
+    assert.deepEqual(await seriesMissing(WACKEN_SERIES, seriesSeed('Wacken Open Air', '8')), []);
+    assert.deepEqual(await seriesMissing(SUMMITS, seriesSeed('MusicBrainz Summits', '6')), []);
+  });
+
+  it('reports a series created with another type, another ordering or another name', async () => {
+    assert.deepEqual(await seriesMissing(WACKEN_SERIES, seriesSeed('Wacken Open Air', '7')), ['the series has type "Festival", expected "Tour"']);
+    assert.deepEqual(await seriesMissing(WACKEN_SERIES, seriesSeed('Wacken Open Air', '8', '2')), ['the series has ordering "Automatic", expected "Manual"']);
+    assert.deepEqual(await seriesMissing(SUMMITS, seriesSeed('Wacken Open Air', '6')), ['the series is titled "MusicBrainz Summits", expected "Wacken Open Air"']);
   });
 });
 

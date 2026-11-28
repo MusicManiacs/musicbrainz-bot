@@ -100,6 +100,24 @@ export function eventUrl({
   return `${MB}/event/create?${q}`;
 }
 
+export function seriesUrl({
+  name = 'Fiesta X',
+  note = `Series of the festival. Sources: ${SOURCE}`,
+  type = '8', // Festival
+  ordering = '1', // Automatic
+  urls = [SOURCE],
+  extra = {},
+} = {}) {
+  const q = new URLSearchParams();
+  q.set('edit-series.name', name);
+  q.set('edit-series.type_id', type);
+  q.set('edit-series.ordering_type_id', ordering);
+  q.set('edit-series.edit_note', note);
+  urls.forEach((url, i) => q.set(`edit-series.url.${i}.text`, url));
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return `${MB}/series/create?${q}`;
+}
+
 export function artUrl(mbid, note = `Poster from ${SOURCE}`) {
   return `${MB}/event/${mbid}/add-event-art?${new URLSearchParams({ 'add-event-art.edit_note': note })}`;
 }
