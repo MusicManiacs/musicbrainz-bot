@@ -39,6 +39,11 @@ export function loadConfig(env = process.env) {
     loginTimeoutMs: int(env, 'LOGIN_TIMEOUT_MS', 20000),
     // Pasado este tiempo, la próxima corrida vuelve a loguearse aunque la sesión siga viva.
     loginMaxAgeHours: int(env, 'LOGIN_MAX_AGE_HOURS', 12),
+    // Después de un login fallido no se reintenta hasta que pase este tiempo: reintentar enseguida
+    // es lo que hace que MusicBrainz bloquee la IP.
+    loginRetryMs: int(env, 'LOGIN_RETRY_MS', 10 * 60 * 1000),
+    // Si MusicBrainz respondió 429 durante el login, se espera esto (o su Retry-After, si es mayor).
+    rateLimitBackoffMs: int(env, 'RATE_LIMIT_BACKOFF_MS', 30 * 60 * 1000),
     host: env.HOST ?? '0.0.0.0',
   };
 }

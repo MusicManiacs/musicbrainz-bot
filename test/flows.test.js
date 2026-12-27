@@ -168,6 +168,30 @@ describe('event', () => {
     assert.doesNotMatch(JSON.stringify(result), /correct horse/);
   });
 
+  it('does not log in again right after a failed login, and repeats the same error', async () => {
+    const { service, fake } = await setup({}, {}, { password: 'something else' });
+    const first = await post(service, eventUrl());
+    const second = await post(service, eventUrl({ name: 'Other' }));
+
+    assert.equal(first.error.code, 'login_failed');
+    assert.equal(second.status, 'invalid');
+    assert.equal(second.error.code, 'login_failed');
+    assert.equal(fake.loginAttempts, 1);
+    assert.equal(fake.posts.length, 0);
+  });
+
+  it('answers 503 rate_limited when MusicBrainz says 429 while logging in, and waits before trying again', async () => {
+    const { service, fake } = await setup({ loginRateLimited: true });
+    await assert.rejects(post(service, eventUrl()), { code: 'rate_limited', httpStatus: 503 });
+    await assert.rejects(post(service, eventUrl({ name: 'Other' })), { code: 'rate_limited', httpStatus: 503 });
+    const account = await service.account('test');
+
+    assert.equal(account.logged_in, false);
+    assert.equal(account.error.code, 'rate_limited');
+    assert.equal(fake.loginAttempts, 1);
+    assert.equal(fake.posts.length, 0);
+  });
+
   it('refuses to act as a different account than MB_BOT_USERNAME', async () => {
     const { service, fake } = await setup({}, {}, { displayName: 'someone_else' });
     const result = await post(service, eventUrl());

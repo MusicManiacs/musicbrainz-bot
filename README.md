@@ -101,7 +101,7 @@ Error codes in `error.code` include `bad_seed`, `form_not_found`, `form_check_fa
 
 Request-level errors use the shape `{ "error": { "code", "message" } }`: `400` malformed request (`invalid_body`,
 `invalid_kind`, `invalid_server`, `invalid_url`, `invalid_image_url`), `401` bad token, `403`
-`server_not_allowed`, `409` `busy`, `413` body too large, `501` kind not implemented, `503` `not_configured`
+`server_not_allowed`, `409` `busy`, `413` body too large, `501` kind not implemented, `503` `not_configured`, `503` `rate_limited` (MusicBrainz answered 429 while logging in: nothing was sent, try later)
 (no bot credentials).
 
 ### `GET /account?server=test`
@@ -137,6 +137,8 @@ Credentials only come from environment variables.
 | `PAUSE_BETWEEN_SUBMITS_MS` | `5000` | Minimum time between two **Enter edit** clicks. |
 | `NAV_INTERVAL_MS` | `1000` | Minimum time between two page loads. |
 | `LOGIN_MAX_AGE_HOURS` | `12` | Log in again after this long even if the session is alive. |
+| `LOGIN_RETRY_MS` | `600000` | After a failed login, no new attempt until this long has passed; requests get the same error meanwhile. |
+| `RATE_LIMIT_BACKOFF_MS` | `1800000` | After a 429 while logging in, wait this long (or the `Retry-After`, if longer). |
 | `MB_USER_AGENT` | `MusicManiacsBot/<version> (+repo URL)` | Appended to the browser's user agent. |
 | `NAVIGATION_TIMEOUT_MS`, `SUBMIT_TIMEOUT_MS`, `LOGIN_TIMEOUT_MS`, `IMAGE_MAX_BYTES`, `CHROMIUM_SANDBOX` | see `src/config.js` | |
 

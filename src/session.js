@@ -35,6 +35,11 @@ export class Session {
     this.userAgent = userAgent;
     this.page = null;
     this.loggedInAt = null;
+    // Después de un login fallido: hasta cuándo no se intenta otro y con qué error se responde.
+    this.blockedUntil = 0;
+    this.blockedError = null;
+    // Retry-After (ms) del último 429 que MusicBrainz respondió a una navegación, o null.
+    this.rateLimit = null;
   }
 
   get loggedIn() {
@@ -48,6 +53,11 @@ export class Session {
       viewport: { width: 1280, height: 1000 },
     });
     this.page = await this.context.newPage();
+    this.page.on('response', (response) => {
+      if (response.status() !== 429 || !response.request().isNavigationRequest()) return;
+      const seconds = Number(response.headers()['retry-after']);
+      this.rateLimit = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+    });
     this.page.setDefaultTimeout(this.config.navigationTimeoutMs);
   }
 
@@ -77,7 +87,29 @@ export class Session {
     return text ? text.replace(/[\s\u00a0]*▾\s*$/u, '').trim() : null;
   }
 
+  // Un solo intento: si falla, los siguientes se rechazan sin tocar MusicBrainz hasta que pase
+  // loginRetryMs (o el backoff del 429), con el mismo error.
   async login() {
+    if (Date.now() < this.blockedUntil) throw this.blockedError;
+    this.rateLimit = null;
+    try {
+      await this.attemptLogin();
+    } catch (error) {
+      const limited = this.rateLimit !== null;
+      const wait = limited ? Math.max(this.rateLimit, this.config.rateLimitBackoffMs) : this.config.loginRetryMs;
+      this.blockedUntil = Date.now() + wait;
+      this.blockedError = limited
+        ? new LoginError(
+            'rate_limited',
+            `MusicBrainz answered 429 Too Many Requests while logging in; not trying again until ${new Date(this.blockedUntil).toISOString()}`,
+          )
+        : error;
+      this.log.warn('login failed', { server: this.server.name, code: this.blockedError.code ?? null, retry_at: new Date(this.blockedUntil).toISOString() });
+      throw this.blockedError;
+    }
+  }
+
+  async attemptLogin() {
     const { page, server, config } = this;
     this.loggedInAt = null;
     this.log.info('logging in', { server: server.name });
