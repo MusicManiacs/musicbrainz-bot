@@ -146,6 +146,10 @@ export class BotService {
           : kind === 'series'
             ? await createSeries(ctx, { url })
             : await addEventArt(ctx, { url, mbid: entityMbid, imageUrl: body.image_url });
+      // MusicBrainz frenó el login antes de enviar nada: quien llama tiene que esperar, no darlo por fallido.
+      if (result.status === 'invalid' && result.error?.code === 'rate_limited') {
+        throw new RequestError('rate_limited', result.error.message, 503);
+      }
       this.log.info('edit request finished', {
         kind,
         server: server.name,

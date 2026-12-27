@@ -113,10 +113,12 @@ export class FakeMusicBrainz {
       ignoreBackward: false, // el form y la página muestran `parts` aunque se pida `backward`
       dropAttributes: false, // el form no muestra los atributos de las relaciones
       dropAttributesFromEventPage: false, // el evento creado no los tiene
+      loginRateLimited: false, // el login responde 429 Too Many Requests (con Retry-After)
       ...behavior,
     };
     this.loggedIn = false;
     this.logins = 0;
+    this.loginAttempts = 0; // POST al form de login, acepten o no
     this.posts = []; // POST /event/create recibidos
     this.uploads = []; // POST de arte recibidos
     this.created = new Map(); // mbid -> { search, name }
@@ -181,6 +183,11 @@ export class FakeMusicBrainz {
     if (origin === AUTH) {
       if (url.pathname !== '/login') return html('not found', 404);
       if (method === 'POST') {
+        this.loginAttempts += 1;
+        if (this.behavior.loginRateLimited) {
+          res.writeHead(429, { 'content-type': 'text/html; charset=utf-8', 'retry-after': '120' });
+          return res.end('<h1>429 Too Many Requests</h1>');
+        }
         const form = new URLSearchParams(bodyText);
         if (form.get('username') === this.username && form.get('password') === this.password) {
           this.loggedIn = true;
