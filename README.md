@@ -135,7 +135,7 @@ Credentials only come from environment variables.
 | `DATA_DIR` | `data` (`/data` in the image) | Captures. |
 | `CAPTURES_TTL_DAYS` | `14` | |
 | `PAUSE_BETWEEN_SUBMITS_MS` | `5000` | Minimum time between two **Enter edit** clicks. |
-| `NAV_INTERVAL_MS` | `1000` | Minimum time between two page loads. |
+| `NAV_INTERVAL_MS` | `4000` | Minimum time between two page loads. |
 | `LOGIN_MAX_AGE_HOURS` | `12` | Log in again after this long even if the session is alive. |
 | `LOGIN_RETRY_MS` | `600000` | After a failed login, no new attempt until this long has passed; requests get the same error meanwhile. |
 | `RATE_LIMIT_BACKOFF_MS` | `1800000` | After a 429 while logging in, wait this long (or the `Retry-After`, if longer). |

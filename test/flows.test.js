@@ -46,6 +46,29 @@ describe('event', () => {
     assert.equal(fake.logins, 0);
   });
 
+  it('rejects an external link without a link type before opening the form (MusicBrainz would keep Enter edit disabled)', async () => {
+    const { service, fake } = await setup();
+    const url = new URL(eventUrl());
+    url.searchParams.set('edit-event.url.0.text', 'https://www.instagram.com/p/abc/');
+    url.searchParams.delete('edit-event.url.0.link_type_id');
+    const result = await post(service, url.href);
+
+    assert.equal(result.status, 'invalid');
+    assert.equal(result.error.code, 'bad_seed');
+    assert.match(result.error.problems.join('\n'), /external link 0 has no link type/);
+    assert.equal(fake.logins, 0);
+  });
+
+  it('answers 503 rate_limited when the form itself gets a 429, and does not touch MusicBrainz again meanwhile', async () => {
+    const { service, fake } = await setup({ formRateLimited: true });
+    await assert.rejects(post(service, eventUrl()), { code: 'rate_limited', httpStatus: 503 });
+    const loginsBefore = fake.logins;
+    await assert.rejects(post(service, eventUrl({ name: 'Other' })), { code: 'rate_limited', httpStatus: 503 });
+
+    assert.equal(fake.logins, loginsBefore);
+    assert.equal(fake.posts.length, 0);
+  });
+
   it('does not click when a seeded field is missing from the form', async () => {
     const { service, fake } = await setup({ omitFields: ['edit-event.period.begin_date.year'] });
     const result = await post(service, eventUrl());

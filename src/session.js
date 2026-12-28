@@ -109,6 +109,18 @@ export class Session {
     }
   }
 
+  // MusicBrainz respondió 429 a una página: nada de MusicBrainz hasta que pase el backoff.
+  rateLimited() {
+    const wait = Math.max(this.rateLimit ?? 0, this.config.rateLimitBackoffMs);
+    this.blockedUntil = Date.now() + wait;
+    this.blockedError = new LoginError(
+      'rate_limited',
+      `MusicBrainz answered 429 Too Many Requests; not trying again until ${new Date(this.blockedUntil).toISOString()}`,
+    );
+    this.log.warn('rate limited', { server: this.server.name, retry_at: new Date(this.blockedUntil).toISOString() });
+    return this.blockedError;
+  }
+
   async attemptLogin() {
     const { page, server, config } = this;
     this.loggedInAt = null;
@@ -144,6 +156,7 @@ export class Session {
 
   // Abre una URL de MusicBrainz con la sesión; si la sesión venció, se loguea y reintenta una vez.
   async goto(url) {
+    if (Date.now() < this.blockedUntil) throw this.blockedError;
     await this.ensure();
     await this.navigate(url);
     if (!this.isLoginRedirect()) return;

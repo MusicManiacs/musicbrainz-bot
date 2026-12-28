@@ -42,6 +42,7 @@ try {
     'edit-event.period.begin_date.day': '1',
     'edit-event.edit_note': 'Smoke test of https://github.com/MusicManiacs/musicbrainz-bot on test.musicbrainz.org. Safe to ignore.',
     'edit-event.url.0.text': 'https://github.com/MusicManiacs/musicbrainz-bot',
+    'edit-event.url.0.link_type_id': '782', // official homepage
   });
   let n = 0;
   if (env.SMOKE_ARTIST_MBID) {

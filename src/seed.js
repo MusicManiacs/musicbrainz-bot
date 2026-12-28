@@ -110,12 +110,14 @@ export function parseSeed(url, formName) {
     });
   });
 
-  const urlList = Object.keys(urls).sort(byIndex).map((i) => urls[i].text ?? '');
-  urlList.forEach((text, i) => {
-    if (!text) problems.push(`external link ${i} has no URL`);
+  const urlKeys = Object.keys(urls).sort(byIndex);
+  const urlList = urlKeys.map((i) => urls[i].text ?? '');
+  urlKeys.forEach((key, i) => {
+    if (!urls[key].text) problems.push(`external link ${i} has no URL`);
   });
+  const untypedUrls = urlKeys.flatMap((key, i) => (urls[key].text && !urls[key].link_type_id ? [i] : []));
 
-  return { fields, rels: relList, urls: urlList, problems };
+  return { fields, rels: relList, urls: urlList, untypedUrls, problems };
 }
 
 // Compara URLs sin importar esquema, `www.`, barra final ni fragmento: MusicBrainz

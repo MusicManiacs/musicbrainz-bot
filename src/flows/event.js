@@ -17,4 +17,7 @@ export const createEvent = (ctx, { url }) =>
     checkForm: checkEventForm,
     snapshotPage: snapshotEventPage,
     checkPage: checkEventPage,
+    // En el form de evento, un link sin tipo deja "Enter edit" deshabilitado (visto en test.musicbrainz.org).
+    extraSeedProblems: (seed) =>
+      seed.untypedUrls.map((i) => `external link ${i} has no link type (MusicBrainz does not enable Enter edit without one)`),
   });

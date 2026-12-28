@@ -32,7 +32,8 @@ function snapshotForm(page, formClass) {
     });
 
     const links = [...form.querySelectorAll('#external-links-editor tr.external-link-item')].map((row) => ({
-      value: row.querySelector('input.value')?.value ?? '',
+      // Con tipo elegido MusicBrainz muestra el link como <a class="url">; sin tipo, como input.
+      value: row.querySelector('input.value')?.value ?? row.querySelector('a.url')?.getAttribute('href') ?? '',
       errors: [...row.querySelectorAll('.field-error')].map(text).filter(Boolean),
     }));
 
