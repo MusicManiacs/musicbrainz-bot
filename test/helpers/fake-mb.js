@@ -114,6 +114,7 @@ export class FakeMusicBrainz {
       dropAttributes: false, // el form no muestra los atributos de las relaciones
       dropAttributesFromEventPage: false, // el evento creado no los tiene
       loginRateLimited: false, // el login responde 429 Too Many Requests (con Retry-After)
+      formRateLimited: false, // GET /event/create responde 429 Too Many Requests
       ...behavior,
     };
     this.loggedIn = false;
@@ -235,6 +236,10 @@ export class FakeMusicBrainz {
     if ((m = p.match(new RegExp(`^/series/(${GUID})$`)))) return html(this.seriesPage(m[1]), this.createdSeries.has(m[1]) ? 200 : 404);
     if ((m = p.match(new RegExp(`^/series/(${GUID})/edits$`)))) return html(this.editsPage(this.createdSeries.has(m[1]) ? [{ id: 6001, editor: this.username }] : []));
 
+    if (p === '/event/create' && method === 'GET' && this.behavior.formRateLimited) {
+      res.writeHead(429, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<h1>429 Too Many Requests</h1>');
+    }
     if (p === '/event/create') {
       if (method === 'POST') return this.submitEvent(url, bodyText, html, redirect);
       return html(this.eventForm(url));
@@ -290,10 +295,15 @@ export class FakeMusicBrainz {
 
     const urls = {};
     for (const [key, value] of params) {
-      const m = key.match(/^edit-event\.url\.(\d+)\.text$/);
-      if (m) urls[m[1]] = value;
+      const m = key.match(/^edit-event\.url\.(\d+)\.(text|link_type_id)$/);
+      if (m) (urls[m[1]] ??= {})[m[2]] = value;
     }
-    const linkRows = Object.keys(urls).sort().map((i) => `<tr class="external-link-item"><td><input class="value with-button" type="text" value="${esc(urls[i])}"></td></tr>`);
+    // Como MusicBrainz: con tipo, el link se dibuja como <a class="url">; sin tipo queda en un input
+    // y "Enter edit" se deshabilita.
+    const untyped = Object.values(urls).some((u) => u.text && !u.link_type_id);
+    const linkRows = Object.keys(urls).sort().map((i) => urls[i].link_type_id
+      ? `<tr class="external-link-item"><td><a class="url" href="${esc(urls[i].text)}">${esc(urls[i].text)}</a></td></tr>`
+      : `<tr class="external-link-item"><td><input class="value with-button" type="text" value="${esc(urls[i].text ?? '')}"></td></tr>`);
     linkRows.push('<tr class="external-link-item"><td><input class="value with-button" type="text" value=""></td></tr>');
 
     const note = params.find(([k]) => k === 'edit-event.edit_note')?.[1] ?? '';
@@ -305,7 +315,7 @@ export class FakeMusicBrainz {
         <fieldset id="relationship-editor"><div class="relationship-editor-fieldset-content"><table class="rel-editor-table"><tbody>${relRows.join('')}</tbody></table></div></fieldset>
         <table class="row-form" id="external-links-editor"><tbody>${linkRows.join('')}</tbody></table>
         <fieldset class="editnote"><textarea class="edit-note" name="edit-event.edit_note">${esc(note)}</textarea></fieldset>
-        <div class="row no-label buttons"><button class="submit positive" type="submit">Enter edit</button></div>
+        <div class="row no-label buttons"><button class="submit positive" type="submit"${untyped ? ' disabled' : ''}>Enter edit</button></div>
       </form></div>`);
   }
 

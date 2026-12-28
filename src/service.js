@@ -125,6 +125,7 @@ export class BotService {
     return this.exclusive(async () => {
       const runId = this.captures.newRun();
       const session = await this.session(server);
+      session.rateLimit = null;
       const ctx = {
         session,
         config: this.config,
@@ -149,6 +150,10 @@ export class BotService {
       // MusicBrainz frenó el login antes de enviar nada: quien llama tiene que esperar, no darlo por fallido.
       if (result.status === 'invalid' && result.error?.code === 'rate_limited') {
         throw new RequestError('rate_limited', result.error.message, 503);
+      }
+      // Un 429 en una página antes del click (p. ej. el form) deja el form sin cargar: nada se envió.
+      if (result.status === 'invalid' && session.rateLimit !== null) {
+        throw new RequestError('rate_limited', session.rateLimited().message, 503);
       }
       this.log.info('edit request finished', {
         kind,

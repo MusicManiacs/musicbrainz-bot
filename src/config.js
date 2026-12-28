@@ -1,7 +1,7 @@
 // Configuración del servicio. Todo viene de variables de entorno; las
 // credenciales nunca tienen default ni se escriben en ningún lado.
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.2';
 
 function int(env, name, fallback) {
   const raw = env[name];
@@ -31,8 +31,9 @@ export function loadConfig(env = process.env) {
     pauseBetweenSubmitsMs: int(env, 'PAUSE_BETWEEN_SUBMITS_MS', 5000),
     navigationTimeoutMs: int(env, 'NAVIGATION_TIMEOUT_MS', 30000),
     submitTimeoutMs: int(env, 'SUBMIT_TIMEOUT_MS', 60000),
-    // Mínimo entre dos navegaciones a MusicBrainz (la regla del sitio: ~1 pedido por segundo).
-    navIntervalMs: int(env, 'NAV_INTERVAL_MS', 1000),
+    // Mínimo entre dos navegaciones a MusicBrainz. La regla del sitio es ~1 pedido por segundo, pero
+    // con 1 s test.musicbrainz.org respondió 429 en el primer smoke real; con 4 s, no.
+    navIntervalMs: int(env, 'NAV_INTERVAL_MS', 4000),
     imageMaxBytes: int(env, 'IMAGE_MAX_BYTES', 20 * 1024 * 1024),
     // Playwright lanza Chromium sin sandbox por default (lo habitual en contenedores).
     chromiumSandbox: env.CHROMIUM_SANDBOX === 'true',
