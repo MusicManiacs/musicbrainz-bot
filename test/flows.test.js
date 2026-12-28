@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 
 import { createHttpServer } from '../src/http.js';
-import { FakeMusicBrainz } from './helpers/fake-mb.js';
-import { ARTIST_A, artUrl, eventUrl, festivalRels, imageServer, makeService, PARENT, seriesUrl, silentLog, SOURCE } from './helpers/setup.js';
+import { FakeMusicBrainz, LINK_TYPES } from './helpers/fake-mb.js';
+import { ARTIST_A, artUrl, eventUrl, festivalRels, imageServer, labelUrl, makeService, PARENT, PLACE, seriesUrl, silentLog, SOURCE } from './helpers/setup.js';
 
 const closers = [];
 async function setup(behavior = {}, env = {}, fakeOptions = {}, serviceOptions = {}) {
@@ -477,3 +477,108 @@ describe('account', () => {
   });
 });
 
+describe('label', () => {
+  const postLabel = (service, url, extra = {}) => service.createEdit({ kind: 'label', server: 'test', url, ...extra });
+  const CANDIDATE = '88888888-8888-4888-8888-888888888888';
+  const PRESENTED = '09bd2cba-6160-408b-b191-afef7480ce54';
+
+  it('creates the label, reads the MBID from the /label/<mbid> redirect and only the bot account edit IDs, and verifies its comment', async () => {
+    const { service, fake, captures } = await setup();
+    const result = await postLabel(service, labelUrl());
+
+    assert.equal(result.status, 'created');
+    const [mbid] = [...fake.createdLabels.keys()];
+    assert.equal(result.mbid, mbid);
+    assert.deepEqual(result.edit_ids, ['7001']);
+    assert.deepEqual(result.verification, { ok: true, missing: [] });
+    assert.equal(fake.labelPosts.length, 1);
+    assert.equal(fake.posts.length + fake.seriesPosts.length, 0); // no es un evento ni una series
+    assert.deepEqual(result.captures.map((c) => c.label), ['before', 'after']);
+    for (const c of result.captures) assert.ok(await captures.file(c.id), `capture ${c.id} exists`);
+  });
+
+  it('does not click when MusicBrainz shows possible duplicates: answers duplicates with the candidates, so the submission goes back to the operator', async () => {
+    const { service, fake } = await setup({ labelDuplicates: [{ mbid: CANDIDATE, name: 'Arcana Records' }] });
+    const result = await postLabel(service, labelUrl());
+
+    assert.equal(result.status, 'duplicates');
+    assert.deepEqual(result.candidates, [{ mbid: CANDIDATE, name: 'Arcana Records' }]);
+    assert.equal(result.mbid, null);
+    assert.equal(fake.labelPosts.length, 0);
+    assert.deepEqual(result.captures.map((c) => c.label), ['before']);
+  });
+
+  it('rejects a seed without name, without comment or with relationships, and one with an empty edit note, before sending anything', async () => {
+    const { service, fake } = await setup();
+    const noName = await postLabel(service, labelUrl({ name: null }));
+    assert.equal(noName.error.code, 'bad_seed');
+    assert.match(noName.error.problems.join('\n'), /label name is not seeded/);
+
+    const noComment = await postLabel(service, labelUrl({ comment: null }));
+    assert.match(noComment.error.problems.join('\n'), /comment is not seeded/);
+
+    const rels = await postLabel(service, labelUrl({ extra: { 'rels.0.type': PRESENTED, 'rels.0.target': ARTIST_A } }));
+    assert.match(rels.error.problems.join('\n'), /without relationships/);
+    assert.equal(fake.logins, 0);
+
+    const noNote = await postLabel(service, labelUrl({ note: '' }));
+    assert.equal(noNote.status, 'invalid');
+    assert.match(noNote.error.problems.join('\n'), /edit note is empty/);
+    assert.equal(fake.labelPosts.length, 0);
+  });
+
+  it('does not click when the form does not have the seeded comment', async () => {
+    const { service, fake } = await setup({ omitFields: ['edit-label.comment'] });
+    const result = await postLabel(service, labelUrl());
+
+    assert.equal(result.status, 'invalid');
+    assert.match(result.error.problems.join('\n'), /"edit-label.comment" is missing/);
+    assert.equal(fake.labelPosts.length, 0);
+  });
+
+  it('keeps the MBID and lists what is missing when the created label has another comment than the one seeded', async () => {
+    const { service } = await setup({ labelPageComment: 'concert promoter' });
+    const result = await postLabel(service, labelUrl());
+
+    assert.equal(result.status, 'created');
+    assert.ok(result.mbid);
+    assert.deepEqual(result.verification, { ok: false, missing: ['the label has comment "concert promoter", expected "Argentine concert promoter"'] });
+  });
+
+  it('reports invalid when MusicBrainz sends the form back with errors, and uncertain when the redirect never arrives', async () => {
+    const rejected = await setup({ submit: 'validation_error' });
+    const r1 = await postLabel(rejected.service, labelUrl());
+    assert.equal(r1.status, 'invalid');
+    assert.equal(r1.error.code, 'server_rejected');
+    assert.equal(rejected.fake.createdLabels.size, 0);
+
+    const lost = await setup({ submit: 'no_redirect' });
+    const r2 = await postLabel(lost.service, labelUrl());
+    assert.equal(r2.status, 'uncertain');
+    assert.equal(r2.mbid, null);
+    assert.equal(lost.fake.labelPosts.length, 1);
+  });
+
+  it('creates the label and then the event presented by it: the form shows "presented by" and the event keeps the relation', async () => {
+    const { service, fake } = await setup();
+    const label = await postLabel(service, labelUrl());
+    const event = await post(service, eventUrl({ rels: [[PRESENTED, label.mbid], [LINK_TYPES.heldAt, PLACE]] }));
+
+    assert.equal(label.status, 'created');
+    assert.equal(event.status, 'created');
+    assert.deepEqual(event.verification, { ok: true, missing: [] });
+    assert.equal(fake.labelPosts.length, 1);
+    assert.equal(fake.posts.length, 1);
+  });
+
+  it('keeps the MBID of an event that was created without its "presented by" relation, and says it is missing', async () => {
+    const label = '00000000-0000-4000-a000-000000000001'; // the first label the fake creates
+    const { service } = await setup({ dropFromEventPage: [label] });
+    assert.equal((await postLabel(service, labelUrl())).mbid, label);
+    const event = await post(service, eventUrl({ rels: [[PRESENTED, label]] }));
+
+    assert.equal(event.status, 'created');
+    assert.ok(event.mbid);
+    assert.deepEqual(event.verification, { ok: false, missing: [`the relationship to ${label} was not created`] });
+  });
+});

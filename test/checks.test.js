@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { checkArtTypes, checkEventForm, checkSeriesForm, editIdsFor } from '../src/checks.js';
-import { normalizeUrl, parseSeed, seriesSeedProblems } from '../src/seed.js';
+import { checkArtTypes, checkEventForm, checkLabelForm, checkLabelPage, checkSeriesForm, editIdsFor } from '../src/checks.js';
+import { expectedPhrase, labelSeedProblems, linkType, normalizeUrl, parseSeed, seriesSeedProblems } from '../src/seed.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -249,5 +249,82 @@ describe('series form', () => {
     assert.ok(problems.includes('field \"edit-series.type_id\" is \"7\", expected \"8\"'));
     assert.ok(problems.includes('the series name is empty'));
     assert.deepEqual(checkSeriesForm({ hasForm: false }, seed), ['the series form was not found on the page']);
+  });
+});
+
+describe('label form', () => {
+  const labelSeed = (params) => parseSeed(new URL(`https://test.musicbrainz.org/label/create?${new URLSearchParams(params)}`), 'edit-label');
+  const base = [['edit-label.name', 'Arcana'], ['edit-label.comment', 'Argentine concert promoter'], ['edit-label.edit_note', 'src']];
+  const labelForm = (fields = {}) => ({
+    hasForm: true,
+    fields: {
+      'edit-label.name': { type: 'text', value: 'Arcana' },
+      'edit-label.comment': { type: 'text', value: 'Argentine concert promoter' },
+      'edit-label.edit_note': { type: 'textarea', value: 'src' },
+      ...fields,
+    },
+    relationships: [],
+    links: [],
+    errors: [],
+    editNote: 'src',
+    submits: [{ disabled: false }],
+    duplicates: [],
+  });
+
+  it('accepts a seed with a name and a comment, and nothing else to verify', () => {
+    const seed = labelSeed(base);
+    assert.deepEqual(labelSeedProblems(seed), []);
+    assert.deepEqual(checkLabelForm(labelForm(), seed), []);
+  });
+
+  it('refuses a seed without name, without comment (a namesake could not be told apart) or with relationships', () => {
+    const problems = (params) => labelSeedProblems(labelSeed(params));
+    assert.deepEqual(problems(base.filter(([k]) => k !== 'edit-label.name')), ['the label name is not seeded']);
+    assert.match(problems(base.filter(([k]) => k !== 'edit-label.comment')).join(), /comment is not seeded/);
+    assert.match(problems([...base.filter(([k]) => k !== 'edit-label.comment'), ['edit-label.comment', '  ']]).join(), /comment is not seeded/);
+    assert.match(problems([...base, ['rels.0.type', '1168'], ['rels.0.target', A]]).join(), /without relationships/);
+  });
+
+  it('flags a comment the form does not have, and names the label, not the event', () => {
+    const seed = labelSeed(base);
+    const problems = checkLabelForm(labelForm({ 'edit-label.comment': { type: 'text', value: 'Chilean concert promoter' }, 'edit-label.name': { type: 'text', value: '' } }), seed);
+    assert.ok(problems.includes('field "edit-label.comment" is "Chilean concert promoter", expected "Argentine concert promoter"'));
+    assert.ok(problems.includes('the label name is empty'));
+    assert.deepEqual(checkLabelForm({ hasForm: false }, seed), ['the label form was not found on the page']);
+  });
+
+  it('checks the created page for its name and its comment', () => {
+    const seed = labelSeed(base);
+    const page = (extra = {}) => ({ title: 'Arcana', comment: 'Argentine concert promoter', hrefs: [], relationships: [], ...extra });
+    assert.deepEqual(checkLabelPage(page(), seed), []);
+    assert.deepEqual(checkLabelPage(page({ comment: null }), seed), ['the label has comment "", expected "Argentine concert promoter"']);
+    assert.deepEqual(checkLabelPage(page({ title: 'Arcana Records' }), seed), ['the label is titled "Arcana Records", expected "Arcana"']);
+  });
+});
+
+describe('presented relationship', () => {
+  it('is a link type the bot knows, by id or gid, shown from the event as "presented by"', () => {
+    assert.equal(linkType('1168').name, 'presented');
+    assert.equal(linkType('09BD2CBA-6160-408B-B191-AFEF7480CE54').name, 'presented');
+    assert.equal(expectedPhrase({ type: '1168', backward: false }), 'presented by');
+  });
+
+  it('is checked in the event form: it has to be shown as "presented by" and point at the label', () => {
+    const rel = parseSeed(
+      new URL(`https://test.musicbrainz.org/event/create?${new URLSearchParams([['edit-event.name', 'x'], ['rels.0.type', '09bd2cba-6160-408b-b191-afef7480ce54'], ['rels.0.target', A]])}`),
+      'edit-event',
+    );
+    const form = (phrase, href = `/label/${A}`) => ({
+      hasForm: true,
+      fields: { 'edit-event.name': { type: 'text', value: 'x' } },
+      relationships: [{ hrefs: [href], removed: false, text: '', phrase, extra: '' }],
+      links: [], errors: [], editNote: 'src', submits: [{ disabled: false }], duplicates: [],
+    });
+    assert.deepEqual(checkEventForm(form('presented by:'), rel), []);
+    assert.deepEqual(checkEventForm(form('held at:'), rel), [`the relationship to ${A} is shown as "held at", expected "presented by"`]);
+    assert.deepEqual(checkEventForm(form('presented by:', `/label/${B}`), rel), [
+      `the relationship to ${A} is not in the form`,
+      `the form has an unexpected relationship to ${B}`,
+    ]);
   });
 });

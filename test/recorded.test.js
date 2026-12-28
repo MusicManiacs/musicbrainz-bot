@@ -4,10 +4,10 @@ import { after, before, describe, it } from 'node:test';
 
 import { chromium } from 'playwright';
 
-import { checkEventPage, checkSeriesPage, editIdsFor, isBotAccount } from '../src/checks.js';
+import { checkEventPage, checkLabelPage, checkSeriesPage, editIdsFor, isBotAccount } from '../src/checks.js';
 import { parseSeed } from '../src/seed.js';
-import { snapshotEdits, snapshotEventPage, snapshotSeriesPage, snapshotUserProfile } from '../src/snapshots.js';
-import { ATTRIBUTE_TYPES, FakeMusicBrainz, LINK_TYPES, MB, RECORDED_EVENT } from './helpers/fake-mb.js';
+import { snapshotEdits, snapshotEventPage, snapshotLabelPage, snapshotSeriesPage, snapshotUserProfile } from '../src/snapshots.js';
+import { ATTRIBUTE_TYPES, FakeMusicBrainz, LINK_TYPES, MB, RECORDED_EVENT, RECORDED_LABEL, RECORDED_PRESENTED_EVENT } from './helpers/fake-mb.js';
 
 let browser;
 let page;
@@ -174,6 +174,40 @@ describe('recorded series pages', () => {
     assert.deepEqual(await seriesMissing(WACKEN_SERIES, seriesSeed('Wacken Open Air', '7')), ['the series has type "Festival", expected "Tour"']);
     assert.deepEqual(await seriesMissing(WACKEN_SERIES, seriesSeed('Wacken Open Air', '8', '2')), ['the series has ordering "Automatic", expected "Manual"']);
     assert.deepEqual(await seriesMissing(SUMMITS, seriesSeed('Wacken Open Air', '6')), ['the series is titled "MusicBrainz Summits", expected "Wacken Open Air"']);
+  });
+});
+
+// El label Luminosity ("Dutch concert promoter") y el evento que presentó, grabados de musicbrainz.org.
+const labelSeed = (name, comment) =>
+  parseSeed(new URL(`${MB}/label/create?${new URLSearchParams({ 'edit-label.name': name, 'edit-label.comment': comment })}`), 'edit-label');
+
+describe('recorded label page', () => {
+  it('reads the title and the comment that the page shows next to the name', async () => {
+    await page.goto(`${MB}/label/${RECORDED_LABEL}`);
+    const snap = await snapshotLabelPage(page);
+    assert.deepEqual([snap.title, snap.comment], ['Luminosity', 'Dutch concert promoter']);
+    assert.deepEqual(checkLabelPage(snap, labelSeed('Luminosity', 'Dutch concert promoter')), []);
+  });
+
+  it('reports a label created with another comment or another name', async () => {
+    await page.goto(`${MB}/label/${RECORDED_LABEL}`);
+    const snap = await snapshotLabelPage(page);
+    assert.deepEqual(checkLabelPage(snap, labelSeed('Luminosity', 'concert promoter')), ['the label has comment "Dutch concert promoter", expected "concert promoter"']);
+    assert.deepEqual(checkLabelPage(snap, labelSeed('Lumi', 'Dutch concert promoter')), ['the label is titled "Luminosity", expected "Lumi"']);
+  });
+});
+
+describe('recorded event presented by a label', () => {
+  it('shows the label as "presented by", and the page check accepts the relation the form seeds', async () => {
+    assert.deepEqual(await missingFor(`/event/${RECORDED_PRESENTED_EVENT}`, [[LINK_TYPES.presented, RECORDED_LABEL]]), []);
+  });
+
+  it('flags a label that is not the one on the page, and a different phrase for the same label', async () => {
+    const other = '99999999-9999-4999-8999-999999999999';
+    assert.deepEqual(await missingFor(`/event/${RECORDED_PRESENTED_EVENT}`, [[LINK_TYPES.presented, other]]), [`the relationship to ${other} was not created`]);
+    assert.deepEqual(await missingFor(`/event/${RECORDED_PRESENTED_EVENT}`, [[LINK_TYPES.heldAt, RECORDED_LABEL]]), [
+      `the relationship to ${RECORDED_LABEL} is shown as "presented by", expected "held at"`,
+    ]);
   });
 });
 

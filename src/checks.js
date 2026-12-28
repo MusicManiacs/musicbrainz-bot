@@ -94,6 +94,7 @@ function checkCreateForm(snap, seed, { form, noun }) {
 
 export const checkEventForm = (snap, seed) => checkCreateForm(snap, seed, { form: 'edit-event', noun: 'event' });
 export const checkSeriesForm = (snap, seed) => checkCreateForm(snap, seed, { form: 'edit-series', noun: 'series' });
+export const checkLabelForm = (snap, seed) => checkCreateForm(snap, seed, { form: 'edit-label', noun: 'label' });
 
 // Qué falta en la página de la entidad ya creada. Lista vacía = quedó todo.
 function checkCreatedPage(snap, seed, { form, noun }) {
@@ -133,6 +134,15 @@ export function checkSeriesPage(snap, seed) {
   if (type && nl(snap.type) !== type) missing.push(`the series has type "${nl(snap.type)}", expected "${type}"`);
   const ordering = SERIES_ORDERINGS[seed.fields['edit-series.ordering_type_id']];
   if (ordering && nl(snap.ordering) !== ordering) missing.push(`the series has ordering "${nl(snap.ordering)}", expected "${ordering}"`);
+  return missing;
+}
+
+// Además del nombre, el label tiene que haber quedado con la `comment` pedida: es lo que lo distingue
+// de los homónimos, y lo que busca después Bot::LiveCheck#check_organizer.
+export function checkLabelPage(snap, seed) {
+  const missing = checkCreatedPage(snap, seed, { form: 'edit-label', noun: 'label' });
+  const wanted = seed.fields['edit-label.comment'];
+  if (wanted && nl(snap.comment) !== nl(wanted)) missing.push(`the label has comment "${nl(snap.comment)}", expected "${nl(wanted)}"`);
   return missing;
 }
 
