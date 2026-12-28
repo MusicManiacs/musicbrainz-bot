@@ -118,6 +118,22 @@ export function seriesUrl({
   return `${MB}/series/create?${q}`;
 }
 
+export function labelUrl({
+  name = 'Arcana',
+  comment = 'Argentine concert promoter',
+  note = `Sources: ${SOURCE}`,
+  urls = [],
+  extra = {},
+} = {}) {
+  const q = new URLSearchParams();
+  if (name !== null) q.set('edit-label.name', name);
+  if (comment !== null) q.set('edit-label.comment', comment);
+  q.set('edit-label.edit_note', note);
+  urls.forEach((url, i) => q.set(`edit-label.url.${i}.text`, url));
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return `${MB}/label/create?${q}`;
+}
+
 export function artUrl(mbid, note = `Poster from ${SOURCE}`) {
   return `${MB}/event/${mbid}/add-event-art?${new URLSearchParams({ 'add-event-art.edit_note': note })}`;
 }

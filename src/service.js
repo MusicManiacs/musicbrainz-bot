@@ -4,12 +4,13 @@ import { isBotAccount } from './checks.js';
 import { isConfiguredForMusicBrainz } from './config.js';
 import { addEventArt } from './flows/event-art.js';
 import { createEvent } from './flows/event.js';
+import { createLabel } from './flows/label.js';
 import { createSeries } from './flows/series.js';
 import { RequestError, resolveServer, validateFormUrl } from './servers.js';
 import { Session, Throttle } from './session.js';
 import { snapshotUserProfile } from './snapshots.js';
 
-const KINDS = ['event', 'series', 'place', 'artist', 'event_art'];
+const KINDS = ['event', 'series', 'label', 'place', 'artist', 'event_art'];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function launchChromium(config) {
@@ -146,7 +147,9 @@ export class BotService {
           ? await createEvent(ctx, { url })
           : kind === 'series'
             ? await createSeries(ctx, { url })
-            : await addEventArt(ctx, { url, mbid: entityMbid, imageUrl: body.image_url });
+            : kind === 'label'
+              ? await createLabel(ctx, { url })
+              : await addEventArt(ctx, { url, mbid: entityMbid, imageUrl: body.image_url });
       // MusicBrainz frenó el login antes de enviar nada: quien llama tiene que esperar, no darlo por fallido.
       if (result.status === 'invalid' && result.error?.code === 'rate_limited') {
         throw new RequestError('rate_limited', result.error.message, 503);

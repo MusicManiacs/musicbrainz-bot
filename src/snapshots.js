@@ -64,6 +64,7 @@ function snapshotForm(page, formClass) {
 
 export const snapshotEventForm = (page) => snapshotForm(page, 'edit-event');
 export const snapshotSeriesForm = (page) => snapshotForm(page, 'edit-series');
+export const snapshotLabelForm = (page) => snapshotForm(page, 'edit-label');
 
 export function snapshotEventPage(page) {
   return page.evaluate(() => {
@@ -105,6 +106,15 @@ export async function snapshotSeriesPage(page) {
     ordering: document.querySelector('#sidebar dd.series-code')?.textContent?.trim() ?? null,
   }));
   return { ...(await snapshotEventPage(page)), ...sidebar };
+}
+
+// La página de un label es la de un evento (título, relaciones, links) más su `comment`, que
+// MusicBrainz muestra junto al nombre: "Luminosity (Dutch concert promoter)".
+export async function snapshotLabelPage(page) {
+  const comment = await page.evaluate(
+    () => document.querySelector('#content h1 span.comment bdi')?.textContent?.trim() ?? null,
+  );
+  return { ...(await snapshotEventPage(page)), comment };
 }
 
 export function snapshotEdits(page) {

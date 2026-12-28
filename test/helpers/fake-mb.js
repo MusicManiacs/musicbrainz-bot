@@ -28,6 +28,7 @@ export const LINK_TYPES = {
   heldAt: 'e2c6f697-07dc-38b1-be0b-83d740165532',
   partOf: '707d947d-9563-328a-9a7d-0c5b9c3a9791', // evento → series
   parts: '65742183-b25c-469e-b094-ff6739e6699c', // evento → evento
+  presented: '09bd2cba-6160-408b-b191-afef7480ce54', // evento → label: "presented by"
 };
 export const ATTRIBUTE_TYPES = {
   number: 'a59c5830-5ec7-38fe-9a21-c7ea54f6650a',
@@ -42,6 +43,7 @@ const REL_TYPES = [
   { id: '798', gid: LINK_TYPES.mainPerformer, target: 'artist', phrase: () => 'main performers' },
   { id: '802', gid: LINK_TYPES.partOf, target: 'series', phrase: () => 'part of' },
   { id: '818', gid: LINK_TYPES.parts, target: 'event', phrase: (backward) => (backward ? 'part of' : 'parts') },
+  { id: '1168', gid: LINK_TYPES.presented, target: 'label', phrase: () => 'presented by' },
 ];
 const ATTRIBUTE_NAMES = { 788: 'number', [ATTRIBUTE_TYPES.number]: 'number', 830: 'time', [ATTRIBUTE_TYPES.time]: 'time' };
 
@@ -83,12 +85,17 @@ const RECORDED_SERIES = {
 };
 const SERIES_TYPE_NAMES = { 6: 'Event series', 7: 'Tour', 8: 'Festival', 9: 'Run', 12: 'Residency', 15: 'Award ceremony' };
 const SERIES_ORDERING_NAMES = { 1: 'Automatic', 2: 'Manual' };
+// Un label grabado de musicbrainz.org (Luminosity, "Dutch concert promoter") y el evento que presentó
+// (Luminosity Presents Infinity, con la fila "presented by:").
+export const RECORDED_LABEL = '488e9a56-53f1-4fd2-828b-c42491f28c5e';
+export const RECORDED_PRESENTED_EVENT = '2b63d005-3954-4bde-9548-d1c2764a2ec5';
 // Otras páginas de evento grabadas, con la forma de un festival: una parte (Wacken 2019, Friday:
 // Harder), su edición, y un evento `part of` una series con `number` (MusicBrainz Summit 14).
 const RECORDED_EVENTS = {
   '97cf3403-4a6f-4f9d-88a8-a71f8e89b4f6': 'event-festival-part.html',
   'c436d9da-de49-4702-b2fe-647ad07fca49': 'event-festival-edition.html',
   'a43f824a-1679-4453-9722-d9ab51fbc85a': 'event-in-series.html',
+  [RECORDED_PRESENTED_EVENT]: 'event-presented.html',
 };
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -109,6 +116,8 @@ export class FakeMusicBrainz {
       formErrors: [],
       dropFromEventPage: [],
       seriesDuplicates: [], // [{ mbid, name }]: lo que muestra \"Possible duplicates\" en /series/create
+      labelDuplicates: [], // [{ mbid, name }]: lo que muestra \"Possible duplicates\" en /label/create
+      labelPageComment: null, // la comment con la que queda el label creado (por defecto la pedida)
       seriesPageType: null, // el tipo con el que queda la series creada (por defecto el pedido)
       ignoreBackward: false, // el form y la página muestran `parts` aunque se pida `backward`
       dropAttributes: false, // el form no muestra los atributos de las relaciones
@@ -125,6 +134,8 @@ export class FakeMusicBrainz {
     this.created = new Map(); // mbid -> { search, name }
     this.seriesPosts = []; // POST /series/create recibidos
     this.createdSeries = new Map(); // mbid -> { search, name }
+    this.labelPosts = []; // POST /label/create recibidos
+    this.createdLabels = new Map(); // mbid -> { search, name }
     this.openEdits = new Map(); // mbid -> [{id, editor}]
     this.nextEdit = 5000;
     this.sessionExpiresOnNextForm = false;
@@ -218,9 +229,10 @@ export class FakeMusicBrainz {
     if (p === `/event/${RECORDED_EVENT}/open_edits`) return html(recorded('event-open-edits.html'));
 
     if ((m = p.match(new RegExp(`^/series/(${GUID})$`))) && RECORDED_SERIES[m[1]]) return html(recorded(RECORDED_SERIES[m[1]]));
+    if (p === `/label/${RECORDED_LABEL}`) return html(recorded('label-promoter.html'));
 
     // Desde acá hace falta sesión.
-    const needsLogin = new RegExp(`^/event/(create|${GUID}(/(edits|open_edits|add-event-art|event-art))?)$|^/series/(create|${GUID}/edits)$|^/ws/js/`);
+    const needsLogin = new RegExp(`^/event/(create|${GUID}(/(edits|open_edits|add-event-art|event-art))?)$|^/series/(create|${GUID}/edits)$|^/label/(create|${GUID}/edits)$|^/ws/js/`);
     if (needsLogin.test(p)) {
       if (this.sessionExpiresOnNextForm && p === '/event/create') {
         this.sessionExpiresOnNextForm = false;
@@ -228,6 +240,13 @@ export class FakeMusicBrainz {
       }
       if (!this.loggedIn) return redirect(`${AUTH}/login?next=%2Foauth2%2Fauthorize`);
     }
+
+    if (p === '/label/create') {
+      if (method === 'POST') return this.submitLabel(url, bodyText, html, redirect);
+      return html(this.labelForm(url));
+    }
+    if ((m = p.match(new RegExp(`^/label/(${GUID})$`)))) return html(this.labelPage(m[1]), this.createdLabels.has(m[1]) ? 200 : 404);
+    if ((m = p.match(new RegExp(`^/label/(${GUID})/edits$`)))) return html(this.editsPage(this.createdLabels.has(m[1]) ? [{ id: 7001, editor: this.username }] : []));
 
     if (p === '/series/create') {
       if (method === 'POST') return this.submitSeries(url, bodyText, html, redirect);
@@ -375,6 +394,52 @@ export class FakeMusicBrainz {
     const details = links.length ? `<table class=\"details\"><tbody><tr><th>official homepages:</th><td>${links.join('')}</td></tr></tbody></table>` : '';
     return page(`<div id=\"content\"><div class=\"seriesheader\"><h1><a href=\"/series/${mbid}\"><bdi>${esc(series.name)}</bdi></a></h1><p class=\"subheader\"><span class=\"prefix\">~</span> <!-- -->${esc(type)}</p></div>${details}</div>
       <div id=\"sidebar\"><h2 class=\"series-information\">Series information</h2><dl class=\"properties\"><dt>Type:</dt><dd class=\"type\">${esc(type)}</dd><dt>Ordering type:</dt><dd class=\"series-code\">${esc(ordering)}</dd></dl></div>`);
+  }
+
+  // ---- crear label ----------------------------------------------------------
+
+  labelForm(url, extraErrors = []) {
+    const params = [...url.searchParams];
+    const rows = params
+      .filter(([key]) => key.startsWith('edit-label.') && !key.includes('.url.') && key !== 'edit-label.edit_note' && !this.behavior.omitFields.includes(key))
+      .map(([key, value]) => `<div class="row"><input type="text" name="${key}" id="id-${key}" value="${esc(value)}"></div>`);
+    const duplicates = this.behavior.labelDuplicates;
+    const urls = params.filter(([k]) => /^edit-label\.url\.\d+\.text$/.test(k)).map(([, v]) => v);
+    const linkRows = [...urls, ''].map((u) => `<tr class="external-link-item"><td><input class="value with-button" type="text" value="${esc(u)}"></td></tr>`);
+    const note = params.find(([k]) => k === 'edit-label.edit_note')?.[1] ?? '';
+    const errors = [...this.behavior.formErrors, ...extraErrors];
+    const dupes = duplicates.length
+      ? `<div><h3>Possible duplicates</h3><p>We found the following entities with very similar names:</p><ul>${duplicates.map((d) => `<li><a href="/label/${d.mbid}" target="_blank"><bdi>${esc(d.name)}</bdi></a></li>`).join('')}</ul></div>`
+      : '';
+    return page(`<div id="content"><h1>Add label</h1>
+      <form class="edit-label" method="post">
+        ${rows.join('\n')}
+        <div class="row no-label"><div id="possible-duplicates">${dupes}</div></div>
+        ${errors.length ? `<ul class="errors">${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+        <fieldset id="relationship-editor"><div class="relationship-editor-fieldset-content"><table class="rel-editor-table"><tbody></tbody></table></div></fieldset>
+        <table class="row-form" id="external-links-editor"><tbody>${linkRows.join('')}</tbody></table>
+        <fieldset class="editnote"><textarea class="edit-note" name="edit-label.edit_note">${esc(note)}</textarea></fieldset>
+        <div class="row no-label buttons"><button class="submit positive" type="submit"${duplicates.length ? ' disabled="disabled"' : ''}>Enter edit</button></div>
+      </form></div>`);
+  }
+
+  submitLabel(url, body, html, redirect) {
+    this.labelPosts.push({ search: url.search, body, at: Date.now() });
+    const mode = this.behavior.submit;
+    if (mode === 'validation_error') return html(this.labelForm(url, ['Required field.']));
+    if (mode === 'no_redirect') return html(page('<div id="content"><h1>Service unavailable</h1></div>'));
+    const mbid = `00000000-0000-4000-a000-${String(this.created.size + this.createdSeries.size + this.createdLabels.size + 1).padStart(12, '0')}`;
+    this.createdLabels.set(mbid, { search: url.search, name: url.searchParams.get('edit-label.name') });
+    return redirect(`${MB}/label/${mbid}`);
+  }
+
+  // Como la grabada: el nombre y, al lado, la `comment` entre paréntesis.
+  labelPage(mbid) {
+    const label = this.createdLabels.get(mbid);
+    if (!label) return page('<div id="content"><h1>Not found</h1></div>');
+    const params = new URLSearchParams(label.search);
+    const comment = this.behavior.labelPageComment ?? params.get('edit-label.comment') ?? '';
+    return page(`<div id="content"><div class="wrap-anywhere labelheader"><h1><a href="/label/${mbid}"><bdi>${esc(label.name)}</bdi></a> <span class="comment">(<bdi>${esc(comment)}</bdi>)</span></h1><p class="subheader"><span class="prefix">~</span> Label</p></div></div><div id="sidebar"></div>`);
   }
 
   submitEvent(url, body, html, redirect) {

@@ -19,6 +19,11 @@ This is the code that edits MusicBrainz, published so it can be audited, as the
   **Enter edit**, reads the series MBID from the redirect to `/series/<mbid>` and checks the series page (name,
   type, ordering, links). If MusicBrainz shows *Possible duplicates* it sends nothing and answers `duplicates`
   with the candidates (MusicBrainz would ask for a disambiguation, which the bot does not have).
+- `label`: opens the seeded *Add label* form (`/label/create`) with its name and `comment` (the `comment` tells the label
+  apart from namesakes: "Argentine concert promoter"), runs the same checks as for a series, clicks **Enter edit**, reads
+  the label MBID from the redirect to `/label/<mbid>` and checks the label page (name and `comment`). A label is created
+  without relationships: the event it presents carries the `presented` relationship (below). If MusicBrainz shows
+  *Possible duplicates* it sends nothing and answers `duplicates` with the candidates.
 - `event_art`: downloads `image_url`, uploads it as a **Poster** through the *Add event art* form and returns
   the new edit ID.
 - Takes a screenshot before and after every submit.
@@ -55,12 +60,16 @@ on an internal network, not exposed to the internet.
 ```
 
 ```json
+{ "kind": "label", "server": "test", "url": "https://test.musicbrainz.org/label/create?edit-label.name=Arcana&edit-label.comment=Argentine+concert+promoter&edit-label.edit_note=..." }
+```
+
+```json
 { "kind": "event_art", "server": "test", "url": "https://test.musicbrainz.org/event/<mbid>/add-event-art?add-event-art.edit_note=...", "image_url": "https://.../flyer.jpg" }
 ```
 
-- `kind`: `event`, `series` or `event_art` (`place` and `artist` answer `501` until they are implemented).
+- `kind`: `event`, `series`, `label` or `event_art` (`place` and `artist` answer `501` until they are implemented).
 - `server`: `test` or `production`.
-- `url`: the form on that server (`/event/create`, `/series/create` or `/event/<mbid>/add-event-art`). Fields are seeded with the
+- `url`: the form on that server (`/event/create`, `/series/create`, `/label/create` or `/event/<mbid>/add-event-art`). Fields are seeded with the
   same query parameters MusicBrainz documents for seeding (`edit-event.*`, `rels.N.type`, `rels.N.target`,
   `edit-event.url.N.text`, `<form>.edit_note`). The URL is the single source of truth for what the bot expects
   to find in the form.
@@ -70,7 +79,9 @@ on an internal network, not exposed to the internet.
   attributes; `type` is the numeric id or the gid). Before sending, the bot checks that the form shows each
   relationship in that direction (`parts` vs `part of`) and with each attribute; after sending, that the event
   page shows them too. Any other attribute, or `backward` on a link type the bot does not know, is refused as
-  `bad_seed`.
+  `bad_seed`. The link types it knows (`type` is the numeric id or the gid) are `held at`, `main performer`,
+  `part of`, `parts` and `presented` (event → label, `09bd2cba-6160-408b-b191-afef7480ce54`, shown from the event as
+  *presented by*); for a type it does not know it only checks that the entity is there.
 - `image_url`: required for `event_art`; JPEG, PNG or GIF (decided by its bytes), at most `IMAGE_MAX_BYTES`.
 
 Response (`200` whenever the bot ran; the outcome is in `status`):
@@ -94,7 +105,7 @@ Response (`200` whenever the bot ran; the outcome is in `status`):
 | `created` | The edit was entered. For `event`, `mbid` is the event, `edit_ids` are the bot account's edits in the event's history, and `verification.missing` lists any relationship or link that did not show up on the event page (`verification.ok = false`: the event exists, the caller completes it). For `event_art`, `edit_ids` are the new open edits (the poster edit is voted, not auto-applied). |
 | `invalid` | Nothing was sent (or MusicBrainz sent the form back with errors and no edit was entered). `error = { code, message, problems[] }`; `problems` lists every difference found. |
 | `uncertain` | **Enter edit** was clicked and the redirect never arrived. Do not retry without checking MusicBrainz first. |
-| `duplicates` | Nothing was sent: the form shows possible duplicates, listed in `candidates` (`[{ mbid, name }]`). Used by `series`; also reserved for `place` / `artist` (Story #4). |
+| `duplicates` | Nothing was sent: the form shows possible duplicates, listed in `candidates` (`[{ mbid, name }]`). Used by `series` and `label`; also reserved for `place` / `artist` (Story #4). |
 
 Error codes in `error.code` include `bad_seed`, `form_not_found`, `form_check_failed`, `server_rejected`,
 `no_redirect`, `login_failed`, `account_mismatch`, `image_unavailable`, `upload_failed`, `unexpected_error`.
@@ -185,9 +196,10 @@ The tests run a real Chromium against a local HTTPS server that stands in for `t
 serves are:
 
 - **Recorded from MusicBrainz** (`test/fixtures/recorded/`): the metabrainz.org login page, a Bot and a regular
-  editor profile, an event page with its relationships and a link, and its edit history. `npm run
+  editor profile, an event page with its relationships and a link, and its edit history, a label page with its
+  `comment` and the event it presented (the `presented by:` row). `npm run
   record-fixtures` records them again (read-only, no account needed).
-- **Reconstructed** (`test/helpers/fake-mb.js`): the *Add event* and *Add series* forms, the *Add event art* form and the edit
+- **Reconstructed** (`test/helpers/fake-mb.js`): the *Add event*, *Add series* and *Add label* forms, the *Add event art* form and the edit
   lists with the editor visible. They only render for a logged-in user, so they were written by hand from the
   markup of [musicbrainz-server](https://github.com/metabrainz/musicbrainz-server) (commit `42caf9a`). The
   smoke test below is what covers that difference with the real site.

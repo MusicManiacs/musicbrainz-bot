@@ -23,6 +23,8 @@ const LINK_TYPES = [
   { id: '798', gid: '936c7c95-3156-3889-a062-8a0cd57f8946', name: 'main performer', phrase: () => 'main performers' },
   { id: '802', gid: '707d947d-9563-328a-9a7d-0c5b9c3a9791', name: 'part of', phrase: () => 'part of' },
   { id: '818', gid: '65742183-b25c-469e-b094-ff6739e6699c', name: 'parts', phrase: (backward) => (backward ? 'part of' : 'parts') },
+  // evento → label: el label que presenta el evento (la productora). Desde el evento se lee "presented by".
+  { id: '1168', gid: '09bd2cba-6160-408b-b191-afef7480ce54', name: 'presented', phrase: () => 'presented by' },
 ];
 const ATTRIBUTE_TYPES = [
   { id: '788', gid: 'a59c5830-5ec7-38fe-9a21-c7ea54f6650a', name: 'number' },
@@ -54,6 +56,18 @@ export function seriesSeedProblems(seed) {
   if (!(fields['edit-series.ordering_type_id'] in SERIES_ORDERINGS)) problems.push('"edit-series.ordering_type_id" must be 1 (Automatic) or 2 (Manual)');
   // La series se crea sola: las relaciones (la edición `part of` la series) van en el form del evento.
   if (seed.rels.length) problems.push('a series is created without relationships');
+  return problems;
+}
+
+// Lo que tiene que traer la URL de /label/create: el nombre y la `comment` que lo distingue de otros
+// labels del mismo nombre ("Argentine concert promoter"). Se crea sola: la relación `presented` va en
+// el form del evento.
+export function labelSeedProblems(seed) {
+  const problems = [];
+  const { fields } = seed;
+  if (!String(fields['edit-label.name'] ?? '').trim()) problems.push('the label name is not seeded');
+  if (!String(fields['edit-label.comment'] ?? '').trim()) problems.push('the label comment is not seeded (it tells the label apart from namesakes)');
+  if (seed.rels.length) problems.push('a label is created without relationships');
   return problems;
 }
 

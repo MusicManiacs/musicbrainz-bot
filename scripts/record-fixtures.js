@@ -3,7 +3,7 @@
 //
 //   npm run record-fixtures
 //
-// Las páginas que sólo se ven con sesión (forms de crear evento y series, form de arte, listas
+// Las páginas que sólo se ven con sesión (forms de crear evento, series y label, form de arte, listas
 // de ediciones con el editor visible) no se pueden grabar sin la cuenta del bot: están
 // reconstruidas en test/helpers/fake-mb.js.
 import fs from 'node:fs/promises';
@@ -25,6 +25,8 @@ const FESTIVAL_EDITION = 'c436d9da-de49-4702-b2fe-647ad07fca49'; // Wacken Open 
 const EVENT_IN_SERIES = 'a43f824a-1679-4453-9722-d9ab51fbc85a'; // MusicBrainz Summit 14 (`part of` su series, con `number`)
 const SERIES_FESTIVAL = '97bbae22-34ad-44c1-99ba-bce104c73dd1'; // Wacken Open Air (tipo Festival)
 const SERIES_EVENT = '8b7a542a-8cfe-48fb-be7f-bb6028554307'; // MusicBrainz Summits (tipo Event series)
+const LABEL = '488e9a56-53f1-4fd2-828b-c42491f28c5e'; // Luminosity (label, con su `comment`: "Dutch concert promoter")
+const EVENT_PRESENTED = '2b63d005-3954-4bde-9548-d1c2764a2ec5'; // Luminosity Presents Infinity (con la fila "presented by:")
 const pages = {
   'user-bot.html': '/user/ModBot',
   'user-editor.html': '/user/rob',
@@ -34,6 +36,8 @@ const pages = {
   'event-in-series.html': `/event/${EVENT_IN_SERIES}`,
   'series-festival.html': `/series/${SERIES_FESTIVAL}`,
   'series-event.html': `/series/${SERIES_EVENT}`,
+  'label-promoter.html': `/label/${LABEL}`,
+  'event-presented.html': `/event/${EVENT_PRESENTED}`,
   'event-edits-logged-out.html': `/event/${EVENT}/edits`,
   'event-open-edits.html': `/event/${EVENT}/open_edits`,
 };
