@@ -352,8 +352,18 @@ describe('event_art', () => {
       await images.close();
     }
   }
-  const art = (service, mbid, image_url, note) =>
-    service.createEdit({ kind: 'event_art', server: 'test', url: artUrl(mbid, note), image_url });
+  const art = (service, mbid, image_url, note, typeId) =>
+    service.createEdit({ kind: 'event_art', server: 'test', url: artUrl(mbid, note, typeId), image_url });
+
+  it('does not upload when the seeded art type is not Poster', async () => {
+    await withImages(async ({ base }) => {
+      const { service, fake } = await setup();
+      const result = await art(service, '44444444-4444-4444-8444-444444444444', `${base}/poster.png`, undefined, '2');
+      assert.equal(result.status, 'invalid');
+      assert.match(result.error.problems.join('\n'), /not Poster/);
+      assert.equal(fake.uploads.length, 0);
+    });
+  });
 
   it('uploads the image as a Poster and returns the new (open) edit ID only', async () => {
     await withImages(async ({ base }) => {

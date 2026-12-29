@@ -134,8 +134,9 @@ export function labelUrl({
   return `${MB}/label/create?${q}`;
 }
 
-export function artUrl(mbid, note = `Poster from ${SOURCE}`) {
-  return `${MB}/event/${mbid}/add-event-art?${new URLSearchParams({ 'add-event-art.edit_note': note })}`;
+// As mm_videos_server seeds it (SeededUrlBuilder.event_art_url): the art type, then the note.
+export function artUrl(mbid, note = `Poster from ${SOURCE}`, typeId = '1') {
+  return `${MB}/event/${mbid}/add-event-art?${new URLSearchParams({ 'add-event-art.type_id': typeId, 'add-event-art.edit_note': note })}`;
 }
 
 // Servidor local de imágenes para image_url.

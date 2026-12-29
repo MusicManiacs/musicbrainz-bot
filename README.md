@@ -64,7 +64,7 @@ on an internal network, not exposed to the internet.
 ```
 
 ```json
-{ "kind": "event_art", "server": "test", "url": "https://test.musicbrainz.org/event/<mbid>/add-event-art?add-event-art.edit_note=...", "image_url": "https://.../flyer.jpg" }
+{ "kind": "event_art", "server": "test", "url": "https://test.musicbrainz.org/event/<mbid>/add-event-art?add-event-art.type_id=1&add-event-art.edit_note=...", "image_url": "https://.../flyer.jpg" }
 ```
 
 - `kind`: `event`, `series`, `label` or `event_art` (`place` and `artist` answer `501` until they are implemented).
