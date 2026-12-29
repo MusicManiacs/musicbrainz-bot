@@ -159,6 +159,9 @@ export function isBotAccount(profile) {
   return profile.types.some((t) => t.href === '/doc/Editor#Bot');
 }
 
+// Poster = 1 in event_art_archive.art_type.
+const POSTER_ART_TYPE_ID = '1';
+
 export function checkArtForm(snap, seed) {
   if (!snap.hasForm) return ['the add event art form was not found on the page'];
   const problems = [];
@@ -166,7 +169,10 @@ export function checkArtForm(snap, seed) {
   if (!snap.submit) problems.push('the "Enter edit" button was not found');
   if (!nl(snap.editNote)) problems.push('the edit note is empty');
   for (const [name, expected] of Object.entries(seed.fields)) {
-    if (name !== snap.editNoteName) problems.push(`seeded field "${name}" is not a field of this form`);
+    // The server seeds the art type as the userscript reads it; the bot only uploads posters.
+    if (name === 'add-event-art.type_id') {
+      if (expected !== POSTER_ART_TYPE_ID) problems.push(`seeded art type "${expected}" is not Poster (${POSTER_ART_TYPE_ID})`);
+    } else if (name !== snap.editNoteName) problems.push(`seeded field "${name}" is not a field of this form`);
     else if (nl(snap.editNote) !== nl(expected)) problems.push(`the edit note is not the seeded one`);
   }
   if (snap.archiveWarning) problems.push('the Internet Archive reports difficulties; adding images is unlikely to work');
