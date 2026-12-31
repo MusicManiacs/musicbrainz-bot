@@ -1,6 +1,6 @@
 {
   "name": "musicbrainz-bot",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "MusicBrainz bot service for Music Maniacs: drives MusicBrainz with a browser (Playwright) from pre-seeded form URLs.",
   "license": "MIT",
   "type": "module",

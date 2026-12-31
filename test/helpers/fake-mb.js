@@ -109,7 +109,7 @@ export class FakeMusicBrainz {
     this.displayName = displayName ?? username; // lo que muestra el menú de la cuenta
     this.password = password;
     this.behavior = {
-      submit: 'ok', // ok | validation_error | no_redirect
+      submit: 'ok', // ok | validation_error | no_redirect | rate_limited (429 al POST, como el proxy)
       art: 'ok', // ok | upload_error | submit_error | hang
       archiveWarning: false,
       omitFields: [],
@@ -447,6 +447,7 @@ export class FakeMusicBrainz {
     const mode = this.behavior.submit;
     if (mode === 'validation_error') return html(this.eventForm(url, ['Required field.']));
     if (mode === 'no_redirect') return html(page('<div id="content"><h1>Service unavailable</h1></div>'));
+    if (mode === 'rate_limited') return html('<h1>429 Too Many Requests</h1>', 429);
     const mbid = `00000000-0000-4000-8000-${String(this.created.size + 1).padStart(12, '0')}`;
     this.created.set(mbid, { search: url.search, name: url.searchParams.get('edit-event.name') });
     return redirect(`${MB}/event/${mbid}`);
