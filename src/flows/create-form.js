@@ -75,6 +75,8 @@ export async function createFromForm(ctx, { url }, spec) {
       waitUntil: 'domcontentloaded',
     });
     landed.catch(() => {});
+    // Sólo cuenta un 429 a la navegación que dispara este click.
+    session.rateLimit = null;
     await page.locator(spec.submitSelector).click();
     try {
       await landed;
@@ -83,6 +85,11 @@ export async function createFromForm(ctx, { url }, spec) {
       const snap = await spec.snapshotForm(page).catch(() => ({ hasForm: false }));
       if (snap.hasForm && snap.errors.length) {
         return r.invalid('server_rejected', 'MusicBrainz returned the form with errors; no edit was entered', snap.errors);
+      }
+      // El 429 lo responde el proxy de MusicBrainz antes de que el envío llegue al servidor: no se
+      // creó nada. El servicio lo responde como 503 rate_limited y quien llama reintenta más tarde.
+      if (session.rateLimit !== null) {
+        return r.invalid('rate_limited_on_submit', `MusicBrainz answered 429 Too Many Requests to Enter edit; no ${spec.noun} was created`);
       }
       return r.uncertain('no_redirect', `Enter edit was clicked but the redirect to the new ${spec.noun} never arrived`);
     }

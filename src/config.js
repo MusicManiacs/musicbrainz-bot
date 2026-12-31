@@ -1,7 +1,7 @@
 // Configuración del servicio. Todo viene de variables de entorno; las
 // credenciales nunca tienen default ni se escriben en ningún lado.
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.2';
 
 function int(env, name, fallback) {
   const raw = env[name];

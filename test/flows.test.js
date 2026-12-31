@@ -116,6 +116,16 @@ describe('event', () => {
     assert.deepEqual(result.captures.map((c) => c.label), ['before', 'after']);
   });
 
+  it('answers 503 rate_limited, not uncertain, when Enter edit gets a 429, and waits before touching MusicBrainz again', async () => {
+    const { service, fake } = await setup({ submit: 'rate_limited' });
+    await assert.rejects(post(service, eventUrl()), { code: 'rate_limited', httpStatus: 503 });
+    assert.equal(fake.posts.length, 1);
+    assert.equal(fake.created.size, 0);
+
+    await assert.rejects(post(service, eventUrl({ name: 'Other' })), { code: 'rate_limited', httpStatus: 503 });
+    assert.equal(fake.posts.length, 1, 'nothing is sent while the backoff lasts');
+  });
+
   it('keeps the MBID and lists what is missing when the created event lacks a link', async () => {
     const { service } = await setup({ dropFromEventPage: [SOURCE, ARTIST_A] });
     const result = await post(service, eventUrl());
